@@ -39,70 +39,104 @@
       </span>
     </div>
 
-    <div class="chessboard">
-      <div 
-        v-for="index in 64" 
-        :key="index" 
-        class="square"
-        :class="[
-          isDark(index) ? 'dark' : 'light',
-          {
-            'selected': selectedSquare === index,
-            'highlight': possibleMoves.includes(index),
-            'in-check': index === checkedKingIndex
-          }
-        ]"
-        @click="handleSquareClick(index)"
-      >
-        <!-- Move indicator dot for empty target squares -->
-        <span 
-          v-if="possibleMoves.includes(index) && !getPiece(index)" 
-          class="move-dot"
-        ></span>
-
-        <!-- Chess piece icon -->
-        <span
-          v-if="getPiece(index)"
-          class="piece"
-          :class="getPiece(index).color === COLOR.WHITE ? 'white-piece' : 'black-piece'"
+    <div class="board-layout">
+      <div class="chessboard">
+        <div
+          v-for="index in 64"
+          :key="index"
+          class="square"
+          :class="[
+            isDark(index) ? 'dark' : 'light',
+            {
+              'selected': selectedSquare === index,
+              'highlight': possibleMoves.includes(index),
+              'in-check': index === checkedKingIndex
+            }
+          ]"
+          @click="handleSquareClick(index)"
         >
-          {{ getPiece(index).symbol }}
-        </span>
+          <!-- Move indicator dot for empty target squares -->
+          <span
+            v-if="possibleMoves.includes(index) && !getPiece(index)"
+            class="move-dot"
+          ></span>
 
-        <!-- Rank labels (1-8) -->
-        <span v-if="getCol(index) === 0" class="label rank-label">
-          {{ getRankLabel(index) }}
-        </span>
+          <!-- Chess piece icon -->
+          <span
+            v-if="getPiece(index)"
+            class="piece"
+            :class="getPiece(index).color === COLOR.WHITE ? 'white-piece' : 'black-piece'"
+          >
+            {{ getPiece(index).symbol }}
+          </span>
 
-        <!-- File labels (A-H) -->
-        <span v-if="getRow(index) === 7" class="label file-label">
-          {{ getFileLabel(index) }}
-        </span>
-      </div>
+          <!-- Rank labels (1-8) -->
+          <span v-if="getCol(index) === 0" class="label rank-label">
+            {{ getRankLabel(index) }}
+          </span>
 
-      <!-- Pawn Promotion Selection Menu -->
-      <div v-if="promotionMove" class="promotion-menu">
-        <button
-          v-for="option in promotionOptions"
-          :key="option.type"
-          type="button"
-          class="promotion-option"
-          @click="completePromotion(option.type)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+          <!-- File labels (A-H) -->
+          <span v-if="getRow(index) === 7" class="label file-label">
+            {{ getFileLabel(index) }}
+          </span>
+        </div>
 
-      <!-- Game Over Modal Overlay -->
-      <div v-if="isGameOver" class="game-over-overlay">
-        <div class="game-over-modal">
-          <h2 v-if="isCheckmate">Checkmate!</h2>
-          <h2 v-else>Stalemate</h2>
-          <p v-if="isCheckmate">{{ winningPlayerName }} wins the game.</p>
-          <p v-else>No legal moves remaining. The game is a draw.</p>
-          <button type="button" class="restart-btn" @click="restartGame">Play Again</button>
+        <!-- Pawn Promotion Selection Menu -->
+        <div v-if="promotionMove" class="promotion-menu">
+          <button
+            v-for="option in promotionOptions"
+            :key="option.type"
+            type="button"
+            class="promotion-option"
+            @click="completePromotion(option.type)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
+        <!-- Game Over Modal Overlay -->
+        <div v-if="isGameOver" class="game-over-overlay">
+          <div class="game-over-modal">
+            <h2 v-if="isCheckmate">Checkmate!</h2>
+            <h2 v-else>Stalemate</h2>
+            <p v-if="isCheckmate">{{ winningPlayerName }} wins the game.</p>
+            <p v-else>No legal moves remaining. The game is a draw.</p>
+            <button type="button" class="restart-btn" @click="restartGame">Play Again</button>
+          </div>
         </div>
       </div>
+
+      <aside v-if="showMoveLog" class="move-log" aria-label="Move log">
+        <div class="move-log-header">
+          <h2>Move Log</h2>
+          <button
+            type="button"
+            class="move-log-toggle"
+            :aria-expanded="showMoveLog"
+            @click="showMoveLog = false"
+          >
+            Hide
+          </button>
+        </div>
+        <p v-if="moveLog.length === 0" class="move-log-empty">Moves will appear here.</p>
+        <ol v-else class="move-log-list">
+          <li v-for="move in moveLog" :key="move.number">
+            <span class="move-log-number">{{ move.number }}.</span>
+            <span>{{ move.white || '...' }}</span>
+            <span>{{ move.black }}</span>
+          </li>
+        </ol>
+      </aside>
+      <button
+        v-else
+        type="button"
+        class="move-log-toggle move-log-open"
+        :aria-expanded="showMoveLog"
+        @click="showMoveLog = true"
+      >
+        Show move log
+      </button>
+    </div>
 
       <!-- Login Modal Overlay -->
       <div v-if="showLoginModal" class="game-over-overlay">
@@ -251,7 +285,6 @@
         </div>
       </div>
     </div>
-  </div>
 </template>
 
 <script setup>
@@ -263,6 +296,7 @@ const board = shallowRef(new Board());
 const selectedSquare = ref(null);
 const possibleMoves = ref([]);
 const promotionMove = ref(null);
+const showMoveLog = ref(false);
 
 // User Session State
 const currentUser = ref(null); // null = guest mode
@@ -311,6 +345,16 @@ const getRankLabel = (index) => 8 - getRow(index);
 const getFileLabel = (index) => String.fromCharCode(97 + getCol(index));
 
 const checkedKingIndex = computed(() => board.value.getCheckedKingIndex());
+const moveLog = computed(() => {
+  const moves = new Map();
+  for (const move of board.value.pgnHistory) {
+    if (!moves.has(move.moveNumber)) {
+      moves.set(move.moveNumber, { number: move.moveNumber, white: '', black: '' });
+    }
+    moves.get(move.moveNumber)[move.color === COLOR.WHITE ? 'white' : 'black'] = move.san;
+  }
+  return Array.from(moves.values());
+});
 
 // Game State Indicators
 const activePlayerName = computed(() => board.value.activeColor === COLOR.WHITE ? 'White' : 'Black');
@@ -808,6 +852,99 @@ const restartGame = () => {
   width: 480px;
   border: 4px solid #333;
   user-select: none;
+}
+
+.board-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.move-log {
+  width: 200px;
+  height: 488px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #f4f4f4;
+  color: #222;
+  text-align: left;
+}
+
+.move-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ccc;
+}
+
+.move-log-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.move-log-toggle {
+  padding: 6px 10px;
+  border: 1px solid #999;
+  border-radius: 4px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  cursor: pointer;
+}
+
+.move-log-toggle:hover {
+  background: #eee;
+}
+
+.move-log-open {
+  align-self: flex-start;
+}
+
+.move-log-empty {
+  padding-top: 12px;
+  color: #666;
+  font-size: 14px;
+}
+
+.move-log-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  font-family: monospace;
+  font-size: 14px;
+}
+
+.move-log-list li {
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr;
+  gap: 6px;
+}
+
+.move-log-number {
+  color: #666;
+}
+
+@media (max-width: 720px) {
+  .board-layout {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .move-log {
+    width: 480px;
+    height: 180px;
+  }
+
+  .move-log-open {
+    align-self: center;
+  }
 }
 
 .promotion-menu {
