@@ -16,6 +16,35 @@
       </div>
     </div>
 
+    <!-- Game Mode Settings (applied when "New Game" is pressed) -->
+    <div class="game-settings">
+      <label class="setting">
+        Mode
+        <select v-model="setupForm.mode">
+          <option value="local">2 Players</option>
+          <option value="ai">1 vs Computer</option>
+        </select>
+      </label>
+      <template v-if="setupForm.mode === 'ai'">
+        <label class="setting">
+          Play as
+          <select v-model="setupForm.humanColor">
+            <option :value="COLOR.WHITE">White</option>
+            <option :value="COLOR.BLACK">Black</option>
+          </select>
+        </label>
+        <label class="setting">
+          Level
+          <select v-model="setupForm.difficulty">
+            <option v-for="level in DIFFICULTIES" :key="level.id" :value="level.id">
+              {{ level.label }}
+            </option>
+          </select>
+        </label>
+      </template>
+      <button type="button" class="action-btn" @click="startNewGame">New Game</button>
+    </div>
+
     <!-- Active Turn Status Bar -->
     <div 
       class="status-bar" 
@@ -39,10 +68,19 @@
       </span>
     </div>
 
+    <!-- Engine status / errors -->
+    <div v-if="isAiThinking" class="engine-note">
+      {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
+    </div>
+    <div v-if="engineError" class="engine-error">
+      <span>{{ engineError }}</span>
+      <button type="button" class="action-btn secondary" @click="requestAiMove">Retry</button>
+    </div>
+
     <div class="board-layout">
       <div class="chessboard">
         <div
-          v-for="index in 64"
+          v-for="(index, pos) in squareOrder"
           :key="index"
           class="square"
           :class="[
@@ -71,12 +109,12 @@
           </span>
 
           <!-- Rank labels (1-8) -->
-          <span v-if="getCol(index) === 0" class="label rank-label">
+          <span v-if="pos % 8 === 0" class="label rank-label">
             {{ getRankLabel(index) }}
           </span>
 
           <!-- File labels (A-H) -->
-          <span v-if="getRow(index) === 7" class="label file-label">
+          <span v-if="Math.floor(pos / 8) === 7" class="label file-label">
             {{ getFileLabel(index) }}
           </span>
         </div>
@@ -288,15 +326,27 @@
 </template>
 
 <script setup>
-import { shallowRef, ref, computed, onMounted, triggerRef } from 'vue';
+import { shallowRef, ref, computed, onMounted, onBeforeUnmount, triggerRef } from 'vue';
 import { Board } from '../chess_core/board.js';
 import { COLOR, PIECE_TYPE } from '../chess_core/piece.js';
+import { StockfishEngine, DIFFICULTIES } from '../chess_core/engine.js';
+import { uciToMove, getAllLegalMoves } from '../chess_core/uci.js';
 
 const board = shallowRef(new Board());
 const selectedSquare = ref(null);
 const possibleMoves = ref([]);
 const promotionMove = ref(null);
 const showMoveLog = ref(false);
+
+// Game mode state. "setupForm" holds what the selects show; "gameConfig" is what the
+// current game is actually using (it only changes when a new game starts).
+const setupForm = ref({ mode: 'local', humanColor: COLOR.WHITE, difficulty: 'medium' });
+const gameConfig = ref({ ...setupForm.value });
+const isAiThinking = ref(false);
+const engineStatus = ref('idle'); // 'idle' | 'loading' | 'ready'
+const engineError = ref('');
+let engine = null;
+let aiRequestId = 0; // bumped to invalidate any in-flight engine request
 
 // User Session State
 const currentUser = ref(null); // null = guest mode
@@ -356,9 +406,30 @@ const moveLog = computed(() => {
   return Array.from(moves.values());
 });
 
+// Game mode helpers
+const isAiGame = computed(() => gameConfig.value.mode === 'ai');
+const aiColor = computed(() =>
+  gameConfig.value.humanColor === COLOR.WHITE ? COLOR.BLACK : COLOR.WHITE
+);
+const isHumanTurn = computed(() => !isAiGame.value || board.value.activeColor !== aiColor.value);
+
+// When the human plays Black, the board is shown from Black's side.
+const isFlipped = computed(() => isAiGame.value && gameConfig.value.humanColor === COLOR.BLACK);
+const squareOrder = computed(() =>
+  Array.from({ length: 64 }, (_, i) => (isFlipped.value ? 64 - i : i + 1))
+);
+
+const playerLabel = (color) => {
+  const base = color === COLOR.WHITE ? 'White' : 'Black';
+  if (!isAiGame.value) return base;
+  return color === aiColor.value ? `${base} (Computer)` : `${base} (You)`;
+};
+
 // Game State Indicators
-const activePlayerName = computed(() => board.value.activeColor === COLOR.WHITE ? 'White' : 'Black');
-const winningPlayerName = computed(() => board.value.activeColor === COLOR.WHITE ? 'Black' : 'White');
+const activePlayerName = computed(() => playerLabel(board.value.activeColor));
+const winningPlayerName = computed(() =>
+  playerLabel(board.value.activeColor === COLOR.WHITE ? COLOR.BLACK : COLOR.WHITE)
+);
 const isCheck = computed(() => board.value.isInCheck());
 const isCheckmate = computed(() => board.value.isCheckmate());
 const isStalemate = computed(() => board.value.isStalemate());
@@ -539,8 +610,7 @@ const logout = () => {
   currentUser.value = null;
   currentUsername.value = '';
   currentGameId.value = null;
-  board.value = new Board();
-  triggerRef(board);
+  resetGame(gameConfig.value);
 };
 
 // --- DATABASE INTEGRATION ---
@@ -548,10 +618,16 @@ const initializeGameInDB = async () => {
   if (!currentUser.value) return;
 
   try {
+    // Against the computer, the logged-in user is whichever colour they chose;
+    // the computer's side is stored as null.
+    const humanIsBlack = isAiGame.value && gameConfig.value.humanColor === COLOR.BLACK;
     const response = await fetch('http://localhost:5000/api/games', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ whitePlayerId: currentUser.value, blackPlayerId: null })
+      body: JSON.stringify({
+        whitePlayerId: humanIsBlack ? null : currentUser.value,
+        blackPlayerId: humanIsBlack ? currentUser.value : null
+      })
     });
     const gameData = await response.json();
     currentGameId.value = gameData.id;
@@ -561,19 +637,23 @@ const initializeGameInDB = async () => {
   }
 };
 
-const saveMoveToDB = async (sanMoveText) => {
+// Saves the move that was just played (taken from the move log). Pass the
+// user's id for human moves, or null for the computer's moves.
+const saveMoveToDB = async (playerId) => {
   if (!currentUser.value || !currentGameId.value) return;
 
   try {
+    const history = board.value.pgnHistory;
+    const lastMove = history[history.length - 1];
     const currentFen = board.value.toFEN ? board.value.toFEN() : '';
     await fetch('http://localhost:5000/api/moves', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         gameId: currentGameId.value,
-        playerId: currentUser.value,
-        moveNumber: board.value.fullMoveNumber || 1,
-        sanMove: sanMoveText || 'move',
+        playerId,
+        moveNumber: lastMove?.moveNumber || board.value.fullMoveNumber || 1,
+        sanMove: lastMove?.san || 'move',
         fenAfterMove: currentFen
       })
     });
@@ -586,6 +666,79 @@ const saveMoveToDB = async (sanMoveText) => {
 onMounted(() => {
   initializeGameInDB();
 });
+
+onBeforeUnmount(() => {
+  aiRequestId += 1;
+  engine?.terminate();
+  engine = null;
+});
+
+// --- COMPUTER OPPONENT (STOCKFISH) ---
+const cancelAi = () => {
+  aiRequestId += 1;
+  isAiThinking.value = false;
+  engine?.cancel();
+};
+
+const requestAiMove = async () => {
+  if (!isAiGame.value || isGameOver.value || board.value.activeColor !== aiColor.value) return;
+
+  const requestId = ++aiRequestId;
+  const currentBoard = board.value;
+  const level = DIFFICULTIES.find((d) => d.id === gameConfig.value.difficulty) || DIFFICULTIES[2];
+
+  isAiThinking.value = true;
+  engineError.value = '';
+  selectedSquare.value = null;
+  possibleMoves.value = [];
+
+  try {
+    if (!engine) engine = new StockfishEngine();
+    if (engineStatus.value !== 'ready') {
+      engineStatus.value = 'loading';
+      await engine.init();
+      engineStatus.value = 'ready';
+    }
+    if (requestId !== aiRequestId) return;
+
+    const uci = await engine.getBestMove(currentBoard.toFEN(), {
+      movetime: level.movetime,
+      skill: level.skill
+    });
+    if (requestId !== aiRequestId || board.value !== currentBoard) return;
+
+    // Apply the engine's move. If it is missing or the board rejects it, fall back to
+    // a random legal move so the game can never get stuck.
+    const parsed = uciToMove(uci);
+    let applied = parsed
+      ? currentBoard.movePiece(parsed.from, parsed.to, parsed.promotion ?? undefined)
+      : false;
+
+    if (!applied) {
+      const legalMoves = getAllLegalMoves(currentBoard);
+      if (legalMoves.length > 0) {
+        const pick = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+        applied = currentBoard.movePiece(pick.from, pick.to);
+      }
+    }
+
+    if (applied) {
+      saveMoveToDB(null);
+      triggerRef(board);
+    }
+  } catch (err) {
+    if (requestId === aiRequestId) {
+      console.error('Stockfish error:', err);
+      engine?.terminate();
+      engine = null;
+      engineStatus.value = 'idle';
+      engineError.value =
+        'Could not start the Stockfish engine. Check that public/stockfish/ contains stockfish.js and stockfish.wasm.';
+    }
+  } finally {
+    if (requestId === aiRequestId) isAiThinking.value = false;
+  }
+};
 
 const isPromotionMove = (fromIndex, toIndex) => {
   const piece = getPiece(fromIndex);
@@ -602,19 +755,22 @@ const completePromotion = (promotionType) => {
     promotionType
   );
 
-  saveMoveToDB('promotion');
+  saveMoveToDB(currentUser.value);
 
   promotionMove.value = null;
   selectedSquare.value = null;
   possibleMoves.value = [];
   triggerRef(board);
+  requestAiMove();
 };
 
 /**
  * TURN MANAGEMENT CLICK HANDLER
  */
 const handleSquareClick = (index) => {
-  if (isGameOver.value || promotionMove.value) return;
+  // Ignore clicks while the game is over, a promotion is pending,
+  // or it is the computer's turn.
+  if (isGameOver.value || promotionMove.value || isAiThinking.value || !isHumanTurn.value) return;
 
   const clickedPiece = getPiece(index);
 
@@ -627,10 +783,11 @@ const handleSquareClick = (index) => {
 
     const moved = board.value.movePiece(selectedSquare.value, index);
     if (moved) {
-      saveMoveToDB('move');
+      saveMoveToDB(currentUser.value);
       selectedSquare.value = null;
       possibleMoves.value = [];
       triggerRef(board);
+      requestAiMove();
     }
     return;
   }
@@ -654,14 +811,26 @@ const handleSquareClick = (index) => {
   possibleMoves.value = [];
 };
 
-const restartGame = () => {
+// Starts a fresh game using the given mode settings.
+const resetGame = (config) => {
+  cancelAi();
+  gameConfig.value = { ...config };
+  engineError.value = '';
   board.value = new Board();
   selectedSquare.value = null;
   possibleMoves.value = [];
   promotionMove.value = null;
+  engine?.newGame();
   initializeGameInDB();
   triggerRef(board);
+  requestAiMove(); // does nothing unless the computer plays White
 };
+
+// "New Game" button: applies the settings currently chosen in the selects.
+const startNewGame = () => resetGame(setupForm.value);
+
+// "Play Again" in the game-over dialog: keeps the current game's settings.
+const restartGame = () => resetGame(gameConfig.value);
 </script>
 
 <style scoped>
@@ -805,6 +974,53 @@ const restartGame = () => {
 
 .cancel-btn:hover {
   background: #757575;
+}
+
+.game-settings {
+  width: 448px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #f4f4f4;
+  color: #222;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #ccc;
+  font-size: 14px;
+}
+
+.game-settings .setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.game-settings select {
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.engine-note {
+  font-size: 14px;
+  color: #555;
+}
+
+.engine-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 448px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid #d32f2f;
+  border-radius: 4px;
+  background: #fdecea;
+  color: #b71c1c;
+  font-size: 13px;
 }
 
 .status-bar {

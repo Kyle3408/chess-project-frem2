@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 env
 .env
+
+# Stockfish engine files are copied from node_modules by scripts/copy-stockfish.js
+public/stockfish
