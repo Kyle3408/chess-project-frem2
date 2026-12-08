@@ -1,6 +1,50 @@
-<!-- src/components/ChessBoard.vue -->
+<!-- src/components/Chessboard.vue -->
 <template>
   <div class="chessboard-container">
+    <!-- User Session & Authentication Header Bar -->
+    <div class="user-session-bar">
+      <div v-if="currentUser" class="logged-in-badge">
+        👤 Logged in as: <strong>{{ currentUsername }}</strong> (ID: {{ currentUser }})
+        <button type="button" class="logout-btn" @click="logout">Logout</button>
+      </div>
+      <div v-else class="guest-actions">
+        <span class="guest-text">Playing as Guest (Moves not saved)</span>
+        <div class="auth-buttons">
+          <button type="button" class="action-btn secondary" @click="openLoginModal">Login</button>
+          <button type="button" class="action-btn" @click="showRegisterModal = true">Register</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Mode Settings (applied when "New Game" is pressed) -->
+    <div class="game-settings">
+      <label class="setting">
+        Mode
+        <select v-model="setupForm.mode">
+          <option value="local">2 Players</option>
+          <option value="ai">1 vs Computer</option>
+        </select>
+      </label>
+      <template v-if="setupForm.mode === 'ai'">
+        <label class="setting">
+          Play as
+          <select v-model="setupForm.humanColor">
+            <option :value="COLOR.WHITE">White</option>
+            <option :value="COLOR.BLACK">Black</option>
+          </select>
+        </label>
+        <label class="setting">
+          Level
+          <select v-model="setupForm.difficulty">
+            <option v-for="level in DIFFICULTIES" :key="level.id" :value="level.id">
+              {{ level.label }}
+            </option>
+          </select>
+        </label>
+      </template>
+      <button type="button" class="action-btn" @click="startNewGame">New Game</button>
+    </div>
+
     <!-- Active Turn Status Bar -->
     <div 
       class="status-bar" 
@@ -24,83 +68,317 @@
       </span>
     </div>
 
-    <div class="chessboard">
-      <div 
-        v-for="index in 64" 
-        :key="index" 
-        class="square"
-        :class="[
-          isDark(index) ? 'dark' : 'light',
-          {
-            'selected': selectedSquare === index,
-            'highlight': possibleMoves.includes(index),
-            'in-check': index === checkedKingIndex
-          }
-        ]"
-        @click="handleSquareClick(index)"
+    <!-- Engine status / errors -->
+    <div v-if="isAiThinking" class="engine-note">
+      {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
+    </div>
+    <div v-if="engineError" class="engine-error">
+      <span>{{ engineError }}</span>
+      <button type="button" class="action-btn secondary" @click="requestAiMove">Retry</button>
+    </div>
+
+    <div class="board-layout">
+      <div class="chessboard">
+        <div
+          v-for="(index, pos) in squareOrder"
+          :key="index"
+          class="square"
+          :class="[
+            isDark(index) ? 'dark' : 'light',
+            {
+              'selected': selectedSquare === index,
+              'highlight': possibleMoves.includes(index),
+              'in-check': index === checkedKingIndex
+            }
+          ]"
+          @click="handleSquareClick(index)"
+        >
+          <!-- Move indicator dot for empty target squares -->
+          <span
+            v-if="possibleMoves.includes(index) && !getPiece(index)"
+            class="move-dot"
+          ></span>
+
+          <!-- Chess piece icon -->
+          <span
+            v-if="getPiece(index)"
+            class="piece"
+            :class="getPiece(index).color === COLOR.WHITE ? 'white-piece' : 'black-piece'"
+          >
+            {{ getPiece(index).symbol }}
+          </span>
+
+          <!-- Rank labels (1-8) -->
+          <span v-if="pos % 8 === 0" class="label rank-label">
+            {{ getRankLabel(index) }}
+          </span>
+
+          <!-- File labels (A-H) -->
+          <span v-if="Math.floor(pos / 8) === 7" class="label file-label">
+            {{ getFileLabel(index) }}
+          </span>
+        </div>
+
+        <!-- Pawn Promotion Selection Menu -->
+        <div v-if="promotionMove" class="promotion-menu">
+          <button
+            v-for="option in promotionOptions"
+            :key="option.type"
+            type="button"
+            class="promotion-option"
+            @click="completePromotion(option.type)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
+        <!-- Game Over Modal Overlay -->
+        <div v-if="isGameOver" class="game-over-overlay">
+          <div class="game-over-modal">
+            <h2 v-if="isCheckmate">Checkmate!</h2>
+            <h2 v-else>Stalemate</h2>
+            <p v-if="isCheckmate">{{ winningPlayerName }} wins the game.</p>
+            <p v-else>No legal moves remaining. The game is a draw.</p>
+            <button type="button" class="restart-btn" @click="restartGame">Play Again</button>
+          </div>
+        </div>
+      </div>
+
+      <aside v-if="showMoveLog" class="move-log" aria-label="Move log">
+        <div class="move-log-header">
+          <h2>Move Log</h2>
+          <button
+            type="button"
+            class="move-log-toggle"
+            :aria-expanded="showMoveLog"
+            @click="showMoveLog = false"
+          >
+            Hide
+          </button>
+        </div>
+        <p v-if="moveLog.length === 0" class="move-log-empty">Moves will appear here.</p>
+        <ol v-else class="move-log-list">
+          <li v-for="move in moveLog" :key="move.number">
+            <span class="move-log-number">{{ move.number }}.</span>
+            <span>{{ move.white || '...' }}</span>
+            <span>{{ move.black }}</span>
+          </li>
+        </ol>
+      </aside>
+      <button
+        v-else
+        type="button"
+        class="move-log-toggle move-log-open"
+        :aria-expanded="showMoveLog"
+        @click="showMoveLog = true"
       >
-        <!-- Move indicator dot for empty target squares -->
-        <span 
-          v-if="possibleMoves.includes(index) && !getPiece(index)" 
-          class="move-dot"
-        ></span>
+        Show move log
+      </button>
+    </div>
 
-        <!-- Chess piece icon -->
-        <span
-          v-if="getPiece(index)"
-          class="piece"
-          :class="getPiece(index).color === COLOR.WHITE ? 'white-piece' : 'black-piece'"
-        >
-          {{ getPiece(index).symbol }}
-        </span>
+      <!-- Login Modal Overlay -->
+      <div v-if="showLoginModal" class="game-over-overlay">
+        <div class="game-over-modal auth-modal">
+          <h2>Log In</h2>
+          <p>Enter your credentials to access your account.</p>
+          
+          <form @submit.prevent="handleLogin" class="auth-form">
+            <input type="email" v-model="loginForm.email" placeholder="Email" required />
+            <input type="password" v-model="loginForm.password" placeholder="Password" required />
+            
+            <div class="forgot-link-row">
+              <button type="button" class="text-link-btn" @click="openResetModal">
+                Forgot password?
+              </button>
+            </div>
 
-        <!-- Rank labels (1-8) -->
-        <span v-if="getCol(index) === 0" class="label rank-label">
-          {{ getRankLabel(index) }}
-        </span>
+            <p v-if="loginError" class="error-msg">{{ loginError }}</p>
+            <p v-if="loginSuccessMsg" class="success-msg">{{ loginSuccessMsg }}</p>
 
-        <!-- File labels (A-H) -->
-        <span v-if="getRow(index) === 7" class="label file-label">
-          {{ getFileLabel(index) }}
-        </span>
+            <div class="modal-buttons">
+              <button type="button" class="cancel-btn" @click="showLoginModal = false">Cancel</button>
+              <button type="submit" class="submit-btn">Login</button>
+            </div>
+          </form>
+        </div>
       </div>
 
-      <!-- Pawn Promotion Selection Menu -->
-      <div v-if="promotionMove" class="promotion-menu">
-        <button
-          v-for="option in promotionOptions"
-          :key="option.type"
-          type="button"
-          class="promotion-option"
-          @click="completePromotion(option.type)"
-        >
-          {{ option.label }}
-        </button>
+      <!-- Existing accounts set recovery questions after logging in -->
+      <div v-if="showSecuritySetupModal" class="game-over-overlay">
+        <div class="game-over-modal auth-modal">
+          <h2>Set Up Password Recovery</h2>
+          <p>Choose a question and answer so you can reset your password without email.</p>
+
+          <form @submit.prevent="handleSaveSecurityQuestion" class="auth-form">
+            <input
+              type="password"
+              v-model="securitySetupForm.currentPassword"
+              placeholder="Current Password"
+              required
+            />
+            <select v-model="securitySetupForm.securityQuestion" required>
+              <option disabled value="">Choose a security question</option>
+              <option
+                v-for="question in securityQuestionOptions"
+                :key="question.value"
+                :value="question.value"
+              >
+                {{ question.label }}
+              </option>
+            </select>
+            <input
+              type="text"
+              v-model="securitySetupForm.securityAnswer"
+              placeholder="Your answer"
+              autocomplete="off"
+              required
+            />
+
+            <p v-if="securitySetupError" class="error-msg">{{ securitySetupError }}</p>
+
+            <div class="modal-buttons">
+              <button type="submit" class="submit-btn">Save Recovery Question</button>
+            </div>
+          </form>
+        </div>
       </div>
 
-      <!-- Game Over Modal Overlay -->
-      <div v-if="isGameOver" class="game-over-overlay">
-        <div class="game-over-modal">
-          <h2 v-if="isCheckmate">Checkmate!</h2>
-          <h2 v-else>Stalemate</h2>
-          <p v-if="isCheckmate">{{ winningPlayerName }} wins the game.</p>
-          <p v-else>No legal moves remaining. The game is a draw.</p>
-          <button type="button" class="restart-btn" @click="restartGame">Play Again</button>
+      <!-- Password Reset Modal Overlay -->
+      <div v-if="showResetModal" class="game-over-overlay">
+        <div class="game-over-modal auth-modal">
+          <h2>Reset Password</h2>
+
+          <!-- Step 1: Look up the account's security question -->
+          <form v-if="resetStep === 1" @submit.prevent="handleRequestReset" class="auth-form">
+            <p>Enter your registered email address to view your security question.</p>
+            <input type="email" v-model="resetForm.email" placeholder="Registered Email" required />
+
+            <p v-if="resetError" class="error-msg">{{ resetError }}</p>
+
+            <div class="modal-buttons">
+              <button type="button" class="cancel-btn" @click="backToLogin">Back to Login</button>
+              <button type="submit" class="submit-btn">Show Question</button>
+            </div>
+          </form>
+
+          <!-- Step 2: Answer the question and choose a new password -->
+          <form v-else @submit.prevent="handleConfirmReset" class="auth-form">
+            <p>Answer your security question and choose a new password.</p>
+            <p class="security-question">{{ resetForm.securityQuestion }}</p>
+            <input
+              type="text"
+              v-model="resetForm.securityAnswer"
+              placeholder="Your answer"
+              autocomplete="off"
+              required
+            />
+            <input type="password" v-model="resetForm.newPassword" placeholder="New Password" required />
+            <input type="password" v-model="resetForm.confirmPassword" placeholder="Confirm New Password" required />
+
+            <p v-if="resetError" class="error-msg">{{ resetError }}</p>
+
+            <div class="modal-buttons">
+              <button type="button" class="cancel-btn" @click="resetStep = 1">Back</button>
+              <button type="submit" class="submit-btn">Update Password</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Registration Modal Overlay -->
+      <div v-if="showRegisterModal" class="game-over-overlay">
+        <div class="game-over-modal auth-modal">
+          <h2>Create an Account</h2>
+          <p>Register to start saving your games and moves to the database.</p>
+          
+          <form @submit.prevent="handleRegister" class="auth-form">
+            <input type="text" v-model="regForm.username" placeholder="Username" required />
+            <input type="email" v-model="regForm.email" placeholder="Email" required />
+            <input type="password" v-model="regForm.password" placeholder="Password" required />
+            <select v-model="regForm.securityQuestion" required>
+              <option disabled value="">Choose a security question</option>
+              <option
+                v-for="question in securityQuestionOptions"
+                :key="question.value"
+                :value="question.value"
+              >
+                {{ question.label }}
+              </option>
+            </select>
+            <input
+              type="text"
+              v-model="regForm.securityAnswer"
+              placeholder="Security answer (used for password recovery)"
+              autocomplete="off"
+              required
+            />
+            
+            <p v-if="regError" class="error-msg">{{ regError }}</p>
+
+            <div class="modal-buttons">
+              <button type="button" class="cancel-btn" @click="showRegisterModal = false">Cancel</button>
+              <button type="submit" class="submit-btn">Register & Login</button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
-  </div>
 </template>
 
 <script setup>
-import { shallowRef, ref, computed, triggerRef } from 'vue';
+import { shallowRef, ref, computed, onMounted, onBeforeUnmount, triggerRef } from 'vue';
 import { Board } from '../chess_core/board.js';
 import { COLOR, PIECE_TYPE } from '../chess_core/piece.js';
+import { StockfishEngine, DIFFICULTIES } from '../chess_core/engine.js';
+import { uciToMove, getAllLegalMoves } from '../chess_core/uci.js';
 
 const board = shallowRef(new Board());
 const selectedSquare = ref(null);
 const possibleMoves = ref([]);
 const promotionMove = ref(null);
+const showMoveLog = ref(false);
+
+// Game mode state. "setupForm" holds what the selects show; "gameConfig" is what the
+// current game is actually using (it only changes when a new game starts).
+const setupForm = ref({ mode: 'local', humanColor: COLOR.WHITE, difficulty: 'medium' });
+const gameConfig = ref({ ...setupForm.value });
+const isAiThinking = ref(false);
+const engineStatus = ref('idle'); // 'idle' | 'loading' | 'ready'
+const engineError = ref('');
+let engine = null;
+let aiRequestId = 0; // bumped to invalidate any in-flight engine request
+
+// User Session State
+const currentUser = ref(null); // null = guest mode
+const currentUsername = ref('');
+const currentGameId = ref(null);
+
+// Login Form State
+const showLoginModal = ref(false);
+const loginForm = ref({ email: '', password: '' });
+const loginError = ref('');
+const loginSuccessMsg = ref('');
+
+// Password Reset Form State
+const showResetModal = ref(false);
+const resetStep = ref(1);
+const resetForm = ref({ email: '', securityQuestion: '', securityAnswer: '', newPassword: '', confirmPassword: '' });
+const resetError = ref('');
+const showSecuritySetupModal = ref(false);
+const securitySetupForm = ref({ email: '', currentPassword: '', securityQuestion: '', securityAnswer: '' });
+const securitySetupError = ref('');
+
+// Registration Form State
+const showRegisterModal = ref(false);
+const regForm = ref({ username: '', email: '', password: '', securityQuestion: '', securityAnswer: '' });
+const regError = ref('');
+
+const securityQuestionOptions = [
+  { value: 'first_pet', label: 'What was the name of your first pet?' },
+  { value: 'first_school', label: 'What was the name of your first school?' },
+  { value: 'birth_city', label: 'In what city were you born?' },
+  { value: 'childhood_friend', label: 'What was the first name of a childhood friend?' }
+];
 
 const promotionOptions = [
   { type: PIECE_TYPE.QUEEN, label: 'Queen' },
@@ -117,14 +395,350 @@ const getRankLabel = (index) => 8 - getRow(index);
 const getFileLabel = (index) => String.fromCharCode(97 + getCol(index));
 
 const checkedKingIndex = computed(() => board.value.getCheckedKingIndex());
+const moveLog = computed(() => {
+  const moves = new Map();
+  for (const move of board.value.pgnHistory) {
+    if (!moves.has(move.moveNumber)) {
+      moves.set(move.moveNumber, { number: move.moveNumber, white: '', black: '' });
+    }
+    moves.get(move.moveNumber)[move.color === COLOR.WHITE ? 'white' : 'black'] = move.san;
+  }
+  return Array.from(moves.values());
+});
+
+// Game mode helpers
+const isAiGame = computed(() => gameConfig.value.mode === 'ai');
+const aiColor = computed(() =>
+  gameConfig.value.humanColor === COLOR.WHITE ? COLOR.BLACK : COLOR.WHITE
+);
+const isHumanTurn = computed(() => !isAiGame.value || board.value.activeColor !== aiColor.value);
+
+// When the human plays Black, the board is shown from Black's side.
+const isFlipped = computed(() => isAiGame.value && gameConfig.value.humanColor === COLOR.BLACK);
+const squareOrder = computed(() =>
+  Array.from({ length: 64 }, (_, i) => (isFlipped.value ? 64 - i : i + 1))
+);
+
+const playerLabel = (color) => {
+  const base = color === COLOR.WHITE ? 'White' : 'Black';
+  if (!isAiGame.value) return base;
+  return color === aiColor.value ? `${base} (Computer)` : `${base} (You)`;
+};
 
 // Game State Indicators
-const activePlayerName = computed(() => board.value.activeColor === COLOR.WHITE ? 'White' : 'Black');
-const winningPlayerName = computed(() => board.value.activeColor === COLOR.WHITE ? 'Black' : 'White');
+const activePlayerName = computed(() => playerLabel(board.value.activeColor));
+const winningPlayerName = computed(() =>
+  playerLabel(board.value.activeColor === COLOR.WHITE ? COLOR.BLACK : COLOR.WHITE)
+);
 const isCheck = computed(() => board.value.isInCheck());
 const isCheckmate = computed(() => board.value.isCheckmate());
 const isStalemate = computed(() => board.value.isStalemate());
 const isGameOver = computed(() => isCheckmate.value || isStalemate.value);
+
+// --- MODAL NAVIGATION HELPERS ---
+const openLoginModal = () => {
+  loginError.value = '';
+  loginSuccessMsg.value = '';
+  showLoginModal.value = true;
+};
+
+const openResetModal = () => {
+  showLoginModal.value = false;
+  resetStep.value = 1;
+  resetError.value = '';
+  resetForm.value = {
+    email: loginForm.value.email || '',
+    securityQuestion: '',
+    securityAnswer: '',
+    newPassword: '',
+    confirmPassword: ''
+  };
+  showResetModal.value = true;
+};
+
+const backToLogin = () => {
+  showResetModal.value = false;
+  showLoginModal.value = true;
+};
+
+// --- AUTHENTICATION HANDLERS ---
+const handleLogin = async () => {
+  loginError.value = '';
+  loginSuccessMsg.value = '';
+  try {
+    const response = await fetch('http://localhost:5000/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(loginForm.value)
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to login');
+    }
+
+    currentUser.value = data.id;
+    currentUsername.value = data.username;
+    showLoginModal.value = false;
+    if (!data.hasSecurityQuestion) {
+      securitySetupForm.value = {
+        email: loginForm.value.email,
+        currentPassword: '',
+        securityQuestion: '',
+        securityAnswer: ''
+      };
+      securitySetupError.value = '';
+      showSecuritySetupModal.value = true;
+    }
+    loginForm.value = { email: '', password: '' };
+
+    initializeGameInDB();
+  } catch (err) {
+    loginError.value = err.message;
+  }
+};
+
+const handleRequestReset = async () => {
+  resetError.value = '';
+  try {
+    const response = await fetch('http://localhost:5000/api/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: resetForm.value.email })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to look up security question');
+    }
+
+    resetForm.value.securityQuestion = data.securityQuestion;
+    resetStep.value = 2;
+  } catch (err) {
+    resetError.value = err.message;
+  }
+};
+
+const handleSaveSecurityQuestion = async () => {
+  securitySetupError.value = '';
+  try {
+    const response = await fetch('http://localhost:5000/api/security-question', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(securitySetupForm.value)
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to save security question');
+    }
+
+    showSecuritySetupModal.value = false;
+    securitySetupForm.value = {
+      email: '',
+      currentPassword: '',
+      securityQuestion: '',
+      securityAnswer: ''
+    };
+  } catch (err) {
+    securitySetupError.value = err.message;
+  }
+};
+
+const handleConfirmReset = async () => {
+  resetError.value = '';
+
+  if (resetForm.value.newPassword !== resetForm.value.confirmPassword) {
+    resetError.value = 'Passwords do not match.';
+    return;
+  }
+
+  try {
+    const response = await fetch('http://localhost:5000/api/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: resetForm.value.email,
+        securityAnswer: resetForm.value.securityAnswer,
+        newPassword: resetForm.value.newPassword
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to reset password');
+    }
+
+    // Return to login modal with pre-filled email and confirmation message
+    showResetModal.value = false;
+    loginForm.value.email = resetForm.value.email;
+    loginForm.value.password = '';
+    loginError.value = '';
+    loginSuccessMsg.value = 'Password reset! Please log in with your new password.';
+    showLoginModal.value = true;
+  } catch (err) {
+    resetError.value = err.message;
+  }
+};
+
+const handleRegister = async () => {
+  regError.value = '';
+  try {
+    const response = await fetch('http://localhost:5000/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(regForm.value)
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to register');
+    }
+
+    currentUser.value = data.id;
+    currentUsername.value = data.username;
+    showRegisterModal.value = false;
+    regForm.value = { username: '', email: '', password: '', securityQuestion: '', securityAnswer: '' };
+
+    initializeGameInDB();
+  } catch (err) {
+    regError.value = err.message;
+  }
+};
+
+const logout = () => {
+  currentUser.value = null;
+  currentUsername.value = '';
+  currentGameId.value = null;
+  resetGame(gameConfig.value);
+};
+
+// --- DATABASE INTEGRATION ---
+const initializeGameInDB = async () => {
+  if (!currentUser.value) return;
+
+  try {
+    // Against the computer, the logged-in user is whichever colour they chose;
+    // the computer's side is stored as null.
+    const humanIsBlack = isAiGame.value && gameConfig.value.humanColor === COLOR.BLACK;
+    const response = await fetch('http://localhost:5000/api/games', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        whitePlayerId: humanIsBlack ? null : currentUser.value,
+        blackPlayerId: humanIsBlack ? currentUser.value : null
+      })
+    });
+    const gameData = await response.json();
+    currentGameId.value = gameData.id;
+    console.log("Game created in PostgreSQL with ID:", currentGameId.value);
+  } catch (err) {
+    console.error("Error connecting to backend to create game:", err);
+  }
+};
+
+// Saves the move that was just played (taken from the move log). Pass the
+// user's id for human moves, or null for the computer's moves.
+const saveMoveToDB = async (playerId) => {
+  if (!currentUser.value || !currentGameId.value) return;
+
+  try {
+    const history = board.value.pgnHistory;
+    const lastMove = history[history.length - 1];
+    const currentFen = board.value.toFEN ? board.value.toFEN() : '';
+    await fetch('http://localhost:5000/api/moves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameId: currentGameId.value,
+        playerId,
+        moveNumber: lastMove?.moveNumber || board.value.fullMoveNumber || 1,
+        sanMove: lastMove?.san || 'move',
+        fenAfterMove: currentFen
+      })
+    });
+    console.log("Move saved to database.");
+  } catch (err) {
+    console.error("Error saving move to database:", err);
+  }
+};
+
+onMounted(() => {
+  initializeGameInDB();
+});
+
+onBeforeUnmount(() => {
+  aiRequestId += 1;
+  engine?.terminate();
+  engine = null;
+});
+
+// --- COMPUTER OPPONENT (STOCKFISH) ---
+const cancelAi = () => {
+  aiRequestId += 1;
+  isAiThinking.value = false;
+  engine?.cancel();
+};
+
+const requestAiMove = async () => {
+  if (!isAiGame.value || isGameOver.value || board.value.activeColor !== aiColor.value) return;
+
+  const requestId = ++aiRequestId;
+  const currentBoard = board.value;
+  const level = DIFFICULTIES.find((d) => d.id === gameConfig.value.difficulty) || DIFFICULTIES[2];
+
+  isAiThinking.value = true;
+  engineError.value = '';
+  selectedSquare.value = null;
+  possibleMoves.value = [];
+
+  try {
+    if (!engine) engine = new StockfishEngine();
+    if (engineStatus.value !== 'ready') {
+      engineStatus.value = 'loading';
+      await engine.init();
+      engineStatus.value = 'ready';
+    }
+    if (requestId !== aiRequestId) return;
+
+    const uci = await engine.getBestMove(currentBoard.toFEN(), {
+      movetime: level.movetime,
+      skill: level.skill
+    });
+    if (requestId !== aiRequestId || board.value !== currentBoard) return;
+
+    // Apply the engine's move. If it is missing or the board rejects it, fall back to
+    // a random legal move so the game can never get stuck.
+    const parsed = uciToMove(uci);
+    let applied = parsed
+      ? currentBoard.movePiece(parsed.from, parsed.to, parsed.promotion ?? undefined)
+      : false;
+
+    if (!applied) {
+      const legalMoves = getAllLegalMoves(currentBoard);
+      if (legalMoves.length > 0) {
+        const pick = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+        applied = currentBoard.movePiece(pick.from, pick.to);
+      }
+    }
+
+    if (applied) {
+      saveMoveToDB(null);
+      triggerRef(board);
+    }
+  } catch (err) {
+    if (requestId === aiRequestId) {
+      console.error('Stockfish error:', err);
+      engine?.terminate();
+      engine = null;
+      engineStatus.value = 'idle';
+      engineError.value =
+        'Could not start the Stockfish engine. Check that public/stockfish/ contains stockfish.js and stockfish.wasm.';
+    }
+  } finally {
+    if (requestId === aiRequestId) isAiThinking.value = false;
+  }
+};
 
 const isPromotionMove = (fromIndex, toIndex) => {
   const piece = getPiece(fromIndex);
@@ -141,20 +755,22 @@ const completePromotion = (promotionType) => {
     promotionType
   );
 
+  saveMoveToDB(currentUser.value);
+
   promotionMove.value = null;
   selectedSquare.value = null;
   possibleMoves.value = [];
-  
-  // Force Vue shallowRef to trigger re-render of turn status
   triggerRef(board);
+  requestAiMove();
 };
 
 /**
  * TURN MANAGEMENT CLICK HANDLER
  */
 const handleSquareClick = (index) => {
-  // Prevent move clicks when game is over or promotion menu is open
-  if (isGameOver.value || promotionMove.value) return;
+  // Ignore clicks while the game is over, a promotion is pending,
+  // or it is the computer's turn.
+  if (isGameOver.value || promotionMove.value || isAiThinking.value || !isHumanTurn.value) return;
 
   const clickedPiece = getPiece(index);
 
@@ -167,10 +783,11 @@ const handleSquareClick = (index) => {
 
     const moved = board.value.movePiece(selectedSquare.value, index);
     if (moved) {
+      saveMoveToDB(currentUser.value);
       selectedSquare.value = null;
       possibleMoves.value = [];
-      // Force Vue shallowRef to trigger re-render of turn status
       triggerRef(board);
+      requestAiMove();
     }
     return;
   }
@@ -194,13 +811,26 @@ const handleSquareClick = (index) => {
   possibleMoves.value = [];
 };
 
-const restartGame = () => {
+// Starts a fresh game using the given mode settings.
+const resetGame = (config) => {
+  cancelAi();
+  gameConfig.value = { ...config };
+  engineError.value = '';
   board.value = new Board();
   selectedSquare.value = null;
   possibleMoves.value = [];
   promotionMove.value = null;
+  engine?.newGame();
+  initializeGameInDB();
   triggerRef(board);
+  requestAiMove(); // does nothing unless the computer plays White
 };
+
+// "New Game" button: applies the settings currently chosen in the selects.
+const startNewGame = () => resetGame(setupForm.value);
+
+// "Play Again" in the game-over dialog: keeps the current game's settings.
+const restartGame = () => resetGame(gameConfig.value);
 </script>
 
 <style scoped>
@@ -210,6 +840,187 @@ const restartGame = () => {
   align-items: center;
   gap: 12px;
   font-family: sans-serif;
+}
+
+.user-session-bar {
+  width: 448px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f4f4f4;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #ccc;
+  font-size: 14px;
+}
+
+.guest-text {
+  color: #666;
+}
+
+.auth-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.action-btn, .submit-btn {
+  padding: 6px 12px;
+  background: #2e7d32;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.action-btn.secondary {
+  background: #1976d2;
+}
+
+.action-btn:hover, .submit-btn:hover {
+  background: #1b5e20;
+}
+
+.action-btn.secondary:hover {
+  background: #115293;
+}
+
+.logout-btn {
+  padding: 4px 8px;
+  background: #d32f2f;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  margin-left: 8px;
+}
+
+.logout-btn:hover {
+  background: #c62828;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.auth-form input,
+.auth-form select {
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.security-question {
+  margin: 0;
+  padding: 10px;
+  background: #f4f4f4;
+  border-radius: 4px;
+  font-weight: bold;
+}
+
+.forgot-link-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -4px;
+}
+
+.text-link-btn {
+  background: none;
+  border: none;
+  color: #1976d2;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.text-link-btn:hover {
+  color: #0d47a1;
+}
+
+.error-msg {
+  color: #d32f2f;
+  font-size: 13px;
+  margin: 0;
+}
+
+.success-msg {
+  color: #2e7d32;
+  font-size: 13px;
+  margin: 0;
+  font-weight: bold;
+}
+
+.modal-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cancel-btn {
+  padding: 6px 12px;
+  background: #9e9e9e;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cancel-btn:hover {
+  background: #757575;
+}
+
+.game-settings {
+  width: 448px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #f4f4f4;
+  color: #222;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #ccc;
+  font-size: 14px;
+}
+
+.game-settings .setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.game-settings select {
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.engine-note {
+  font-size: 14px;
+  color: #555;
+}
+
+.engine-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 448px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid #d32f2f;
+  border-radius: 4px;
+  background: #fdecea;
+  color: #b71c1c;
+  font-size: 13px;
 }
 
 .status-bar {
@@ -259,6 +1070,99 @@ const restartGame = () => {
   user-select: none;
 }
 
+.board-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.move-log {
+  width: 200px;
+  height: 488px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #f4f4f4;
+  color: #222;
+  text-align: left;
+}
+
+.move-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ccc;
+}
+
+.move-log-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.move-log-toggle {
+  padding: 6px 10px;
+  border: 1px solid #999;
+  border-radius: 4px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  cursor: pointer;
+}
+
+.move-log-toggle:hover {
+  background: #eee;
+}
+
+.move-log-open {
+  align-self: flex-start;
+}
+
+.move-log-empty {
+  padding-top: 12px;
+  color: #666;
+  font-size: 14px;
+}
+
+.move-log-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  font-family: monospace;
+  font-size: 14px;
+}
+
+.move-log-list li {
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr;
+  gap: 6px;
+}
+
+.move-log-number {
+  color: #666;
+}
+
+@media (max-width: 720px) {
+  .board-layout {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .move-log {
+    width: 480px;
+    height: 180px;
+  }
+
+  .move-log-open {
+    align-self: center;
+  }
+}
+
 .promotion-menu {
   position: absolute;
   top: 50%;
@@ -302,6 +1206,11 @@ const restartGame = () => {
   box-shadow: 0 4px 12px rgba(0,0,0,0.4);
 }
 
+.auth-modal {
+  width: 320px;
+  text-align: left;
+}
+
 .game-over-modal h2 {
   margin: 0 0 8px 0;
   color: #111;
@@ -310,6 +1219,7 @@ const restartGame = () => {
 .game-over-modal p {
   margin: 0 0 16px 0;
   color: #555;
+  font-size: 14px;
 }
 
 .restart-btn {

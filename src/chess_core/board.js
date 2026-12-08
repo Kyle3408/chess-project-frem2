@@ -4,6 +4,14 @@ import { FENHandler } from './fen.js';
 
 export const DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+const PIECE_SAN_SYMBOLS = {
+  [PIECE_TYPE.KNIGHT]: 'N',
+  [PIECE_TYPE.BISHOP]: 'B',
+  [PIECE_TYPE.ROOK]: 'R',
+  [PIECE_TYPE.QUEEN]: 'Q',
+  [PIECE_TYPE.KING]: 'K',
+};
+
 export class Board {
   constructor(fen = DEFAULT_FEN) {
     this.pgnHistory = [];
@@ -291,7 +299,7 @@ export class Board {
         ? isCapture
           ? String.fromCharCode(97 + fromCol)
           : ''
-        : movingPiece.type.toUpperCase();
+        : PIECE_SAN_SYMBOLS[movingPiece.type];
       const captureSymbol = isCapture ? 'x' : '';
       const destSquare = `${String.fromCharCode(97 + toCol)}${8 - toRow}`;
       this.recordMove(`${piecePrefix}${captureSymbol}${destSquare}${promotionSuffix}${sanSuffix}`);

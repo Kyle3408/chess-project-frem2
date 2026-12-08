@@ -117,6 +117,13 @@ describe('Board.movePiece Execution & State Updates', () => {
     assert.ok(pgn.includes('1. e4 d5 2. exd5'));
   });
 
+  it('should use standard single-letter symbols for piece moves', () => {
+    const board = new Board('4k3/8/8/8/8/2B5/8/4K3 w - - 0 1');
+
+    assert.equal(board.movePiece(43, 36), true);
+    assert.equal(board.pgnHistory[0].san, 'Bd4');
+  });
+
   it('should return false when trying to move from an empty square', () => {
     const board = new Board();
     // Index 36 (d4) is empty at starting position
