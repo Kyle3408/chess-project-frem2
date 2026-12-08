@@ -176,6 +176,33 @@
       </button>
     </div>
 
+    <div class="mascot-widget">
+      <div v-if="mascotMessage" class="speech-bubble" role="status" aria-live="polite">
+        {{ mascotMessage }}
+      </div>
+      <button
+        type="button"
+        class="pirate-cat"
+        aria-label="Ask the pirate cat for a chess tip or a meow"
+        :aria-expanded="Boolean(mascotMessage)"
+        @click="showMascotMessage"
+      >
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <path d="M18 45 13 14l29 18M110 45l5-31-29 18" fill="#38251f" stroke="#241713" stroke-width="4" stroke-linejoin="round" />
+          <path d="m22 34 14 8-16 7m72-15-14 8 16 7" fill="#d77e72" />
+          <path d="M18 54c0-22 19-36 46-36s46 14 46 36v20c0 27-21 43-46 43S18 101 18 74z" fill="#e9ad5b" stroke="#38251f" stroke-width="4" />
+          <path d="M20 52c16-5 32-5 49 0m31 0c6-1 12-3 17-6" fill="none" stroke="#241713" stroke-width="6" stroke-linecap="round" />
+          <path d="M34 59c7-8 19-8 26 0-7 9-19 9-26 0" fill="#fff4d6" stroke="#38251f" stroke-width="3" />
+          <ellipse cx="47" cy="59" rx="3" ry="5" fill="#38251f" />
+          <path d="M68 50c6-11 27-13 37-3l-5 20c-9 7-25 5-33-4z" fill="#241713" stroke="#38251f" stroke-width="3" />
+          <path d="m64 78 7 5 7-5-7-5z" fill="#8f4036" stroke="#38251f" stroke-width="2" />
+          <path d="M71 83c-1 8-8 11-14 8m14-8c1 8 8 11 14 8" fill="none" stroke="#38251f" stroke-width="3" stroke-linecap="round" />
+          <path d="M25 92c11 9 23 14 39 15 16-1 28-6 39-15l-5 21c-11 8-22 12-34 12s-23-4-34-12z" fill="#b63f36" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+          <path d="m92 101 15 5-12 8" fill="#d95746" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+
       <!-- Login Modal Overlay -->
       <div v-if="showLoginModal" class="game-over-overlay">
         <div class="game-over-modal auth-modal">
@@ -337,10 +364,32 @@ const selectedSquare = ref(null);
 const possibleMoves = ref([]);
 const promotionMove = ref(null);
 const showMoveLog = ref(false);
+const mascotMessage = ref('');
+let mascotMessageTimeout;
+let nextMascotMessage = 0;
+const mascotMessages = [
+  'Meow! Arrr you ready to play?',
+  'Tip: Control the center with pawns and pieces.',
+  'Mrrrow! Keep your king safe, matey.',
+  'Tip: Develop your knights and bishops before launching an attack.',
+  'Meow! A good nap is also a winning strategy.',
+  'Tip: Before each move, check what your opponent is threatening.',
+  'Arrr! Look for checks, captures, and threats.',
+  'Tip: Castle early when it is safe to tuck your king away.'
+];
+
+const showMascotMessage = () => {
+  clearTimeout(mascotMessageTimeout);
+  mascotMessage.value = mascotMessages[nextMascotMessage];
+  nextMascotMessage = (nextMascotMessage + 1) % mascotMessages.length;
+  mascotMessageTimeout = setTimeout(() => {
+    mascotMessage.value = '';
+  }, 5000);
+};
 
 // Game mode state. "setupForm" holds what the selects show; "gameConfig" is what the
 // current game is actually using (it only changes when a new game starts).
-const setupForm = ref({ mode: 'local', humanColor: COLOR.WHITE, difficulty: 'medium' });
+const setupForm = ref({ mode: 'ai', humanColor: COLOR.WHITE, difficulty: 'medium' });
 const gameConfig = ref({ ...setupForm.value });
 const isAiThinking = ref(false);
 const engineStatus = ref('idle'); // 'idle' | 'loading' | 'ready'
@@ -668,6 +717,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearTimeout(mascotMessageTimeout);
   aiRequestId += 1;
   engine?.terminate();
   engine = null;
@@ -843,7 +893,8 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .user-session-bar {
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -856,6 +907,14 @@ const restartGame = () => resetGame(gameConfig.value);
 
 .guest-text {
   color: #666;
+}
+
+.guest-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
 }
 
 .auth-buttons {
@@ -977,7 +1036,8 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .game-settings {
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1029,7 +1089,8 @@ const restartGame = () => resetGame(gameConfig.value);
   border-radius: 4px;
   border: 1px solid #ccc;
   background: #f4f4f4;
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   text-align: center;
   transition: all 0.2s ease;
 }
@@ -1078,7 +1139,7 @@ const restartGame = () => resetGame(gameConfig.value);
 
 .move-log {
   width: 200px;
-  height: 488px;
+  height: min(360px, calc(100vh - 180px));
   box-sizing: border-box;
   overflow-y: auto;
   padding: 12px;
@@ -1087,6 +1148,65 @@ const restartGame = () => resetGame(gameConfig.value);
   background: #f4f4f4;
   color: #222;
   text-align: left;
+}
+
+.mascot-widget {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.speech-bubble {
+  position: relative;
+  max-width: 260px;
+  padding: 10px 14px;
+  border: 2px solid #38251f;
+  border-radius: 16px;
+  background: #fffdf6;
+  color: #241713;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+.speech-bubble::after {
+  position: absolute;
+  right: 28px;
+  bottom: -9px;
+  width: 14px;
+  height: 14px;
+  border-right: 2px solid #38251f;
+  border-bottom: 2px solid #38251f;
+  background: #fffdf6;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.pirate-cat {
+  width: clamp(76px, 10vw, 112px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
+}
+
+.pirate-cat svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pirate-cat:focus-visible {
+  border-radius: 50%;
+  outline: 3px solid #1976d2;
+  outline-offset: 3px;
 }
 
 .move-log-header {
@@ -1153,9 +1273,13 @@ const restartGame = () => resetGame(gameConfig.value);
     align-items: center;
   }
 
+  .guest-actions {
+    flex-wrap: wrap;
+  }
+
   .move-log {
     width: 480px;
-    height: 180px;
+    height: min(180px, calc(100vh - 180px));
   }
 
   .move-log-open {
