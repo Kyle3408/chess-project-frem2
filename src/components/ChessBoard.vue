@@ -72,11 +72,13 @@
     </div>
 
     <!-- Engine status / errors -->
-    <div v-if="isAiThinking" class="engine-note">
-      {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
-    </div>
-    <div v-if="isMoveBeingReviewed" class="engine-note" role="status" aria-live="polite">
-      Checking this move for major risks…
+    <div class="engine-note" role="status" aria-live="polite">
+      <span v-if="isAiThinking">
+        {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
+      </span>
+      <span v-else-if="isMoveBeingReviewed">
+        Checking this move for major risks…
+      </span>
     </div>
     <div v-if="engineError" class="engine-error">
       <span>{{ engineError }}</span>
@@ -264,28 +266,41 @@
       >
         Hint history ({{ catHintHistory.length }})
       </button>
-      <button
-        type="button"
-        class="pirate-cat"
-        aria-label="Ask the pirate cat for a chess tip or a meow"
-        :aria-expanded="Boolean(mascotMessage)"
-        :disabled="isMoveBeingReviewed || Boolean(pendingCriticalMove)"
-        @click="showMascotMessage"
-      >
-        <svg viewBox="0 0 128 128" aria-hidden="true">
-          <path d="M18 45 13 14l29 18M110 45l5-31-29 18" fill="#38251f" stroke="#241713" stroke-width="4" stroke-linejoin="round" />
-          <path d="m22 34 14 8-16 7m72-15-14 8 16 7" fill="#d77e72" />
-          <path d="M18 54c0-22 19-36 46-36s46 14 46 36v20c0 27-21 43-46 43S18 101 18 74z" fill="#e9ad5b" stroke="#38251f" stroke-width="4" />
-          <path d="M20 52c16-5 32-5 49 0m31 0c6-1 12-3 17-6" fill="none" stroke="#241713" stroke-width="6" stroke-linecap="round" />
-          <path d="M34 59c7-8 19-8 26 0-7 9-19 9-26 0" fill="#fff4d6" stroke="#38251f" stroke-width="3" />
-          <ellipse cx="47" cy="59" rx="3" ry="5" fill="#38251f" />
-          <path d="M68 50c6-11 27-13 37-3l-5 20c-9 7-25 5-33-4z" fill="#241713" stroke="#38251f" stroke-width="3" />
-          <path d="m64 78 7 5 7-5-7-5z" fill="#8f4036" stroke="#38251f" stroke-width="2" />
-          <path d="M71 83c-1 8-8 11-14 8m14-8c1 8 8 11 14 8" fill="none" stroke="#38251f" stroke-width="3" stroke-linecap="round" />
-          <path d="M25 92c11 9 23 14 39 15 16-1 28-6 39-15l-5 21c-11 8-22 12-34 12s-23-4-34-12z" fill="#b63f36" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
-          <path d="m92 101 15 5-12 8" fill="#d95746" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
-        </svg>
-      </button>
+      <div class="pirate-cat-wrap">
+        <button
+          type="button"
+          class="pirate-cat"
+          aria-label="Ask the pirate cat for a chess tip or a meow"
+          :aria-expanded="Boolean(mascotMessage)"
+          :disabled="isMoveBeingReviewed || Boolean(pendingCriticalMove)"
+          @click="showMascotMessage"
+        >
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <path d="M18 45 13 14l29 18M110 45l5-31-29 18" fill="#38251f" stroke="#241713" stroke-width="4" stroke-linejoin="round" />
+            <path d="m22 34 14 8-16 7m72-15-14 8 16 7" fill="#d77e72" />
+            <path d="M18 54c0-22 19-36 46-36s46 14 46 36v20c0 27-21 43-46 43S18 101 18 74z" fill="#e9ad5b" stroke="#38251f" stroke-width="4" />
+            <path d="M20 52c16-5 32-5 49 0m31 0c6-1 12-3 17-6" fill="none" stroke="#241713" stroke-width="6" stroke-linecap="round" />
+            <path d="M34 59c7-8 19-8 26 0-7 9-19 9-26 0" fill="#fff4d6" stroke="#38251f" stroke-width="3" />
+            <ellipse cx="47" cy="59" rx="3" ry="5" fill="#38251f" />
+            <path d="M68 50c6-11 27-13 37-3l-5 20c-9 7-25 5-33-4z" fill="#241713" stroke="#38251f" stroke-width="3" />
+            <path d="m64 78 7 5 7-5-7-5z" fill="#8f4036" stroke="#38251f" stroke-width="2" />
+            <path d="M71 83c-1 8-8 11-14 8m14-8c1 8 8 11 14 8" fill="none" stroke="#38251f" stroke-width="3" stroke-linecap="round" />
+            <path d="M25 92c11 9 23 14 39 15 16-1 28-6 39-15l-5 21c-11 8-22 12-34 12s-23-4-34-12z" fill="#b63f36" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+            <path d="m92 101 15 5-12 8" fill="#d95746" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="cat-mode-toggle"
+          aria-label="Helper Cat mode"
+          :aria-pressed="isHelperCat"
+          :title="`Switch to ${isHelperCat ? 'Meowing Cat' : 'Helper Cat'} mode`"
+          :disabled="isMoveBeingReviewed || Boolean(pendingCriticalMove)"
+          @click="isHelperCat = !isHelperCat"
+        >
+          {{ isHelperCat ? 'HELPER CAT' : 'MEOWING' }}
+        </button>
+      </div>
     </div>
 
       <!-- Login Modal Overlay -->
@@ -451,6 +466,7 @@ const promotionMove = ref(null);
 const showMoveLog = ref(false);
 const mascotMessage = ref('');
 const isMoveBeingReviewed = ref(false);
+const isHelperCat = ref(true);
 const pendingCriticalMove = ref(null);
 const catHintHistory = ref([]);
 const catHintHistoryOpen = ref(false);
@@ -565,6 +581,11 @@ const applyHumanMove = (from, to, promotionType = null) => {
 };
 
 const reviewSelectedMove = async (from, to, promotionType = null) => {
+  if (!isHelperCat.value) {
+    applyHumanMove(from, to, promotionType);
+    return;
+  }
+
   const beforeFen = board.value.toFEN();
   const candidateBoard = new Board(beforeFen);
   if (!candidateBoard.movePiece(from, to, promotionType ?? undefined)) {
@@ -1436,8 +1457,11 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .engine-note {
+  height: 20px;
   font-size: 14px;
   color: #555;
+  line-height: 20px;
+  text-align: center;
 }
 
 .engine-error {
@@ -1612,7 +1636,7 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .pirate-cat {
-  width: clamp(76px, 10vw, 112px);
+  width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1624,6 +1648,38 @@ const restartGame = () => resetGame(gameConfig.value);
   display: block;
   width: 100%;
   height: auto;
+}
+
+.pirate-cat-wrap {
+  position: relative;
+  width: clamp(76px, 10vw, 112px);
+}
+
+.cat-mode-toggle {
+  position: absolute;
+  top: 84%;
+  left: 50%;
+  width: 70%;
+  padding: 2px 0;
+  border: 1px solid #6f281f;
+  border-radius: 8px;
+  background: #fff0c8;
+  color: #38251f;
+  cursor: pointer;
+  font-size: clamp(7px, 0.8vw, 9px);
+  font-weight: 700;
+  line-height: 1.2;
+  transform: translate(-50%, -50%);
+}
+
+.cat-mode-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.cat-mode-toggle:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
 }
 
 .pirate-cat:focus-visible {
