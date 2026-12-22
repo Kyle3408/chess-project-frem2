@@ -459,6 +459,8 @@ import { COLOR, PIECE_TYPE } from '../chess_core/piece.js';
 import { getMoveLossCentipawns, StockfishEngine, DIFFICULTIES } from '../chess_core/engine.js';
 import { uciToMove, moveToUci, indexToSquareName, getAllLegalMoves } from '../chess_core/uci.js';
 
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+
 const board = shallowRef(new Board());
 const selectedSquare = ref(null);
 const possibleMoves = ref([]);
@@ -664,7 +666,7 @@ const loadPatternAnalysis = async () => {
   patternAnalysisLoading.value = true;
   patternAnalysisError.value = '';
   try {
-    const response = await fetch('http://localhost:5000/api/analytics/patterns', {
+    const response = await fetch('${API_URL}/api/analytics/patterns', {
       headers: { Authorization: `Bearer ${currentSessionToken.value}` }
     });
     const data = await response.json();
@@ -819,7 +821,7 @@ const handleLogin = async () => {
   loginError.value = '';
   loginSuccessMsg.value = '';
   try {
-    const response = await fetch('http://localhost:5000/api/login', {
+    const response = await fetch(`${API_URL}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(loginForm.value)
@@ -857,7 +859,7 @@ const handleLogin = async () => {
 const handleRequestReset = async () => {
   resetError.value = '';
   try {
-    const response = await fetch('http://localhost:5000/api/forgot-password', {
+    const response = await fetch(`${API_URL}/api/forgot-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: resetForm.value.email })
@@ -878,7 +880,7 @@ const handleRequestReset = async () => {
 const handleSaveSecurityQuestion = async () => {
   securitySetupError.value = '';
   try {
-    const response = await fetch('http://localhost:5000/api/security-question', {
+    const response = await fetch(`${API_URL}/api/security-question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(securitySetupForm.value)
@@ -910,7 +912,7 @@ const handleConfirmReset = async () => {
   }
 
   try {
-    const response = await fetch('http://localhost:5000/api/reset-password', {
+    const response = await fetch(`${API_URL}/api/reset-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -940,7 +942,7 @@ const handleConfirmReset = async () => {
 const handleRegister = async () => {
   regError.value = '';
   try {
-    const response = await fetch('http://localhost:5000/api/register', {
+    const response = await fetch(`${API_URL}/api/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(regForm.value)
@@ -984,7 +986,7 @@ const initializeGameInDB = async () => {
     // Against the computer, the logged-in user is whichever colour they chose;
     // the computer's side is stored as null.
     const humanIsBlack = isAiGame.value && gameConfig.value.humanColor === COLOR.BLACK;
-    const response = await fetch('http://localhost:5000/api/games', {
+    const response = await fetch(`${API_URL}/api/games`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1009,7 +1011,7 @@ const saveMoveToDB = async (playerId) => {
     const history = board.value.pgnHistory;
     const lastMove = history[history.length - 1];
     const currentFen = board.value.toFEN ? board.value.toFEN() : '';
-    await fetch('http://localhost:5000/api/moves', {
+    await fetch(`${API_URL}/api/moves`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
