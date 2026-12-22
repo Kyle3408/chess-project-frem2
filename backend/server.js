@@ -3,6 +3,8 @@ import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcrypt';
 import pool from './db.js';
+import { createSessionToken, verifySessionToken } from './session.js';
+import { summarizePatterns } from './patternMatcher.js';
 
 const app = express();
 app.use(cors());
@@ -17,6 +19,15 @@ const securityQuestions = {
 
 const isValidSecurityQuestion = (question) => Object.prototype.hasOwnProperty.call(securityQuestions, question);
 const normalizeSecurityAnswer = (answer) => answer.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const requireSession = (req, res, next) => {
+  const authorization = req.get('authorization') || '';
+  const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  const userId = verifySessionToken(token);
+  if (!userId) return res.status(401).json({ error: 'A valid login session is required' });
+  req.userId = userId;
+  next();
+};
 
 // --- REGISTER ENDPOINT ---
 app.post('/api/register', async (req, res) => {
@@ -42,7 +53,10 @@ app.post('/api/register', async (req, res) => {
     );
 
     console.log("✅ New user registered:", result.rows[0]);
-    res.status(201).json(result.rows[0]);
+    res.status(201).json({
+      ...result.rows[0],
+      sessionToken: createSessionToken(result.rows[0].id),
+    });
   } catch (err) {
     console.error("❌ Registration error:", err.message);
     res.status(500).json({ error: "Username or email already exists" });
@@ -75,7 +89,8 @@ app.post('/api/login', async (req, res) => {
       id: user.id,
       username: user.username,
       email: user.email,
-      hasSecurityQuestion: Boolean(user.security_question && user.security_answer_hash)
+      hasSecurityQuestion: Boolean(user.security_question && user.security_answer_hash),
+      sessionToken: createSessionToken(user.id),
     });
   } catch (err) {
     console.error("❌ Login error:", err.message);
@@ -227,6 +242,71 @@ app.post('/api/moves', async (req, res) => {
     res.json(moveResult.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/analytics/patterns', requireSession, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `WITH user_games AS (
+         SELECT id, white_player_id, black_player_id
+         FROM games
+         WHERE white_player_id = $1 OR black_player_id = $1
+         ORDER BY id DESC
+         LIMIT 100
+       )
+       SELECT
+         g.id AS "gameId",
+         g.white_player_id AS "whitePlayerId",
+         g.black_player_id AS "blackPlayerId",
+         m.id AS "moveId",
+         m.player_id AS "playerId",
+         m.move_number AS "moveNumber",
+         m.san_move AS "sanMove",
+         m.fen_after_move AS "fenAfterMove"
+       FROM user_games g
+       JOIN movelogs m ON m.game_id = g.id
+       ORDER BY
+         g.id DESC,
+         m.move_number ASC,
+         CASE WHEN split_part(m.fen_after_move, ' ', 2) = 'b' THEN 0 ELSE 1 END,
+         m.id ASC
+       LIMIT 10000`,
+      [req.userId]
+    );
+
+    const gamesById = new Map();
+    for (const row of result.rows) {
+      let game = gamesById.get(row.gameId);
+      if (!game) {
+        game = {
+          id: row.gameId,
+          whitePlayerId: row.whitePlayerId,
+          blackPlayerId: row.blackPlayerId,
+          moves: [],
+        };
+        gamesById.set(row.gameId, game);
+      }
+      game.moves.push({
+        id: row.moveId,
+        playerId: row.playerId,
+        moveNumber: row.moveNumber,
+        sanMove: row.sanMove,
+        fenAfterMove: row.fenAfterMove,
+      });
+    }
+
+    const summary = summarizePatterns([...gamesById.values()], req.userId);
+    res.json({
+      gamesAnalyzed: summary.gamesAnalyzed,
+      totalUserMoves: summary.totalUserMoves,
+      tacticalPositionsAnalyzed: summary.tacticalPositionsAnalyzed,
+      openings: summary.openings.slice(0, 10),
+      tactics: summary.tactics,
+    });
+  } catch (err) {
+    console.error('Pattern analysis error:', err.message);
+    res.status(500).json({ error: 'Unable to analyze saved move logs' });
   }
 });
 

@@ -5,6 +5,9 @@
     <div class="user-session-bar">
       <div v-if="currentUser" class="logged-in-badge">
         👤 Logged in as: <strong>{{ currentUsername }}</strong> (ID: {{ currentUser }})
+        <button type="button" class="action-btn secondary" @click="togglePatternAnalysis">
+          {{ showPatternAnalysis ? 'Hide Patterns' : 'My Patterns' }}
+        </button>
         <button type="button" class="logout-btn" @click="logout">Logout</button>
       </div>
       <div v-else class="guest-actions">
@@ -69,8 +72,13 @@
     </div>
 
     <!-- Engine status / errors -->
-    <div v-if="isAiThinking" class="engine-note">
-      {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
+    <div class="engine-note" role="status" aria-live="polite">
+      <span v-if="isAiThinking">
+        {{ engineStatus === 'loading' ? 'Loading Stockfish…' : 'Computer is thinking…' }}
+      </span>
+      <span v-else-if="isMoveBeingReviewed">
+        Checking this move for major risks…
+      </span>
     </div>
     <div v-if="engineError" class="engine-error">
       <span>{{ engineError }}</span>
@@ -126,6 +134,7 @@
             :key="option.type"
             type="button"
             class="promotion-option"
+            :disabled="isMoveBeingReviewed"
             @click="completePromotion(option.type)"
           >
             {{ option.label }}
@@ -174,6 +183,124 @@
       >
         Show move log
       </button>
+    </div>
+
+    <section
+      v-if="showPatternAnalysis"
+      class="pattern-analysis"
+      aria-labelledby="pattern-analysis-title"
+      aria-live="polite"
+    >
+      <div class="pattern-analysis-header">
+        <h2 id="pattern-analysis-title">Your Move Patterns</h2>
+        <button
+          type="button"
+          class="move-log-toggle"
+          :disabled="patternAnalysisLoading"
+          @click="loadPatternAnalysis"
+        >
+          {{ patternAnalysisLoading ? 'Analyzing…' : 'Refresh' }}
+        </button>
+      </div>
+      <p v-if="patternAnalysisLoading" class="pattern-analysis-message">
+        Reviewing your saved games and recent moves with Stockfish…
+      </p>
+      <p v-else-if="patternAnalysisError" class="error-msg pattern-analysis-message">
+        {{ patternAnalysisError }}
+      </p>
+      <template v-else-if="patternAnalysis">
+        <p class="pattern-analysis-summary">
+          Analyzed {{ patternAnalysis.gamesAnalyzed }} saved games and
+          {{ patternAnalysis.totalUserMoves }} of your moves.
+        </p>
+        <p class="pattern-analysis-message">
+          Fork and pin scan: {{ patternAnalysis.tacticalPositionsAnalyzed }} recent positions.
+        </p>
+        <div class="pattern-analysis-columns">
+          <div>
+            <h3>Common Openings</h3>
+            <ul v-if="patternAnalysis.openings.length" class="pattern-analysis-list">
+              <li v-for="opening in patternAnalysis.openings" :key="opening.name">
+                <span>{{ opening.name }}</span><strong>{{ opening.count }} game(s)</strong>
+              </li>
+            </ul>
+            <p v-else class="pattern-analysis-message">No saved games yet.</p>
+          </div>
+          <div>
+            <h3>Tactical Patterns</h3>
+            <ul v-if="patternAnalysis.tactics.length" class="pattern-analysis-list">
+              <li v-for="tactic in patternAnalysis.tactics" :key="tactic.name">
+                <span>{{ tactic.name }}</span><strong>{{ tactic.count }}</strong>
+              </li>
+            </ul>
+            <p v-else class="pattern-analysis-message">No recognized tactics in saved moves yet.</p>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <div class="mascot-widget">
+      <section v-if="catHintHistoryOpen" class="cat-hint-history" aria-label="Cat hint history">
+        <h2>Hints this game</h2>
+        <p v-if="catHintHistory.length === 0" class="pattern-analysis-message">
+          The cat has not shared any hints yet.
+        </p>
+        <ol v-else>
+          <li v-for="entry in catHintHistory" :key="entry.id">{{ entry.message }}</li>
+        </ol>
+      </section>
+      <div v-if="mascotMessage" class="speech-bubble" role="status" aria-live="polite">
+        {{ mascotMessage }}
+      </div>
+      <div v-if="pendingCriticalMove" class="cat-move-actions" role="group" aria-label="Move warning choices">
+        <button type="button" class="action-btn" @click="confirmCriticalMove">Play anyway</button>
+        <button type="button" class="action-btn secondary" @click="cancelCriticalMove">
+          Choose another move
+        </button>
+      </div>
+      <button
+        type="button"
+        class="cat-history-toggle"
+        :aria-expanded="catHintHistoryOpen"
+        @click="catHintHistoryOpen = !catHintHistoryOpen"
+      >
+        Hint history ({{ catHintHistory.length }})
+      </button>
+      <div class="pirate-cat-wrap">
+        <button
+          type="button"
+          class="pirate-cat"
+          aria-label="Ask the pirate cat for a chess tip or a meow"
+          :aria-expanded="Boolean(mascotMessage)"
+          :disabled="isMoveBeingReviewed || Boolean(pendingCriticalMove)"
+          @click="showMascotMessage"
+        >
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <path d="M18 45 13 14l29 18M110 45l5-31-29 18" fill="#38251f" stroke="#241713" stroke-width="4" stroke-linejoin="round" />
+            <path d="m22 34 14 8-16 7m72-15-14 8 16 7" fill="#d77e72" />
+            <path d="M18 54c0-22 19-36 46-36s46 14 46 36v20c0 27-21 43-46 43S18 101 18 74z" fill="#e9ad5b" stroke="#38251f" stroke-width="4" />
+            <path d="M20 52c16-5 32-5 49 0m31 0c6-1 12-3 17-6" fill="none" stroke="#241713" stroke-width="6" stroke-linecap="round" />
+            <path d="M34 59c7-8 19-8 26 0-7 9-19 9-26 0" fill="#fff4d6" stroke="#38251f" stroke-width="3" />
+            <ellipse cx="47" cy="59" rx="3" ry="5" fill="#38251f" />
+            <path d="M68 50c6-11 27-13 37-3l-5 20c-9 7-25 5-33-4z" fill="#241713" stroke="#38251f" stroke-width="3" />
+            <path d="m64 78 7 5 7-5-7-5z" fill="#8f4036" stroke="#38251f" stroke-width="2" />
+            <path d="M71 83c-1 8-8 11-14 8m14-8c1 8 8 11 14 8" fill="none" stroke="#38251f" stroke-width="3" stroke-linecap="round" />
+            <path d="M25 92c11 9 23 14 39 15 16-1 28-6 39-15l-5 21c-11 8-22 12-34 12s-23-4-34-12z" fill="#b63f36" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+            <path d="m92 101 15 5-12 8" fill="#d95746" stroke="#38251f" stroke-width="3" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="cat-mode-toggle"
+          aria-label="Helper Cat mode"
+          :aria-pressed="isHelperCat"
+          :title="`Switch to ${isHelperCat ? 'Meowing Cat' : 'Helper Cat'} mode`"
+          :disabled="isMoveBeingReviewed || Boolean(pendingCriticalMove)"
+          @click="isHelperCat = !isHelperCat"
+        >
+          {{ isHelperCat ? 'HELPER CAT' : 'MEOWING' }}
+        </button>
+      </div>
     </div>
 
       <!-- Login Modal Overlay -->
@@ -329,18 +456,239 @@
 import { shallowRef, ref, computed, onMounted, onBeforeUnmount, triggerRef } from 'vue';
 import { Board } from '../chess_core/board.js';
 import { COLOR, PIECE_TYPE } from '../chess_core/piece.js';
-import { StockfishEngine, DIFFICULTIES } from '../chess_core/engine.js';
-import { uciToMove, getAllLegalMoves } from '../chess_core/uci.js';
+import { getMoveLossCentipawns, StockfishEngine, DIFFICULTIES } from '../chess_core/engine.js';
+import { uciToMove, moveToUci, indexToSquareName, getAllLegalMoves } from '../chess_core/uci.js';
 
 const board = shallowRef(new Board());
 const selectedSquare = ref(null);
 const possibleMoves = ref([]);
 const promotionMove = ref(null);
 const showMoveLog = ref(false);
+const mascotMessage = ref('');
+const isMoveBeingReviewed = ref(false);
+const isHelperCat = ref(true);
+const pendingCriticalMove = ref(null);
+const catHintHistory = ref([]);
+const catHintHistoryOpen = ref(false);
+let nextCatHintId = 0;
+let nextMascotMessage = 0;
+let hintEngine = null;
+let catHintRequestId = 0;
+const criticalMoveThresholdCp = 200;
+const mascotMessages = [
+  'Meow! Arrr you ready to play?',
+  'Tip: Control the center with pawns and pieces.',
+  'Mrrrow! Keep your king safe, matey.',
+  'Tip: Develop your knights and bishops before launching an attack.',
+  'Meow! A good nap is also a winning strategy.',
+  'Tip: Before each move, check what your opponent is threatening.',
+  'Arrr! Look for checks, captures, and threats.',
+  'Tip: Castle early when it is safe to tuck your king away.'
+];
+
+const setMascotMessage = (message, { record = true } = {}) => {
+  mascotMessage.value = message;
+  if (record) catHintHistory.value.push({ id: ++nextCatHintId, message });
+};
+
+const showMascotMessage = () => {
+  catHintRequestId += 1;
+  hintEngine?.cancel();
+  setMascotMessage(mascotMessages[nextMascotMessage]);
+  nextMascotMessage = (nextMascotMessage + 1) % mascotMessages.length;
+};
+
+const getSanForUci = (fen, uci) => {
+  const move = uciToMove(uci);
+  if (!move) return '';
+  const suggestionBoard = new Board(fen);
+  if (!suggestionBoard.movePiece(move.from, move.to, move.promotion ?? undefined)) return '';
+  const history = suggestionBoard.pgnHistory;
+  return history[history.length - 1]?.san || '';
+};
+
+const reviewMoveBeforeApplying = async (fen, selectedIndex) => {
+  const requestId = ++catHintRequestId;
+  if (!hintEngine) hintEngine = new StockfishEngine();
+  setMascotMessage('Let me check this position before you move, matey...', { record: false });
+
+  try {
+    const analysis = await hintEngine.analyzePosition(fen, { movetime: 100, skill: 20 });
+    if (requestId !== catHintRequestId) return;
+    if (!analysis?.bestMove) {
+      setMascotMessage('I could not find a legal move in this position, matey!');
+      return;
+    }
+
+    const suggestedMove = uciToMove(analysis.bestMove);
+    const san = getSanForUci(fen, analysis.bestMove);
+    if (!suggestedMove || !san) {
+      setMascotMessage("I could not read the engine's suggestion just now, matey!");
+      return;
+    }
+
+    const fromSquare = indexToSquareName(suggestedMove.from);
+    const toSquare = indexToSquareName(suggestedMove.to);
+    const castlingSide = san === 'O-O-O'
+      ? 'queenside castling'
+      : san === 'O-O'
+        ? 'kingside castling'
+        : null;
+    const moveDescription = castlingSide
+      ? `${castlingSide} (${san}): move your king from ${fromSquare} to ${toSquare}; the rook moves automatically.`
+      : `${san}: move the piece on ${fromSquare} to ${toSquare}.`;
+    const message = suggestedMove.from === selectedIndex
+      ? `Arrr, this piece has a strong move: ${moveDescription} That is Stockfish's top choice in a quick check.`
+      : `My top move is ${moveDescription} Select that piece before you move.`;
+    setMascotMessage(message);
+  } catch (error) {
+    console.error('Obsolete cat position analysis failed:', error);
+    if (requestId === catHintRequestId) {
+      setMascotMessage('I could not check this position just now. Keep watching for threats, matey!');
+    }
+  }
+};
+
+const describeMove = (fen, uci) => {
+  const move = uciToMove(uci);
+  const san = getSanForUci(fen, uci);
+  if (!move || !san) return '';
+
+  const from = indexToSquareName(move.from);
+  const to = indexToSquareName(move.to);
+  if (['O-O', 'O-O-O'].includes(san.replace(/[+#]$/, ''))) {
+    return `${san} (castling: move the king from ${from} to ${to}; the rook moves automatically)`;
+  }
+  return `${san} (${from} to ${to})`;
+};
+
+const applyHumanMove = (from, to, promotionType = null) => {
+  const moved = board.value.movePiece(from, to, promotionType ?? undefined);
+  if (!moved) {
+    console.error('Could not apply the selected legal move.');
+    setMascotMessage('I could not apply that move. Please choose another one.');
+    return false;
+  }
+
+  pendingCriticalMove.value = null;
+  saveMoveToDB(currentUser.value);
+  selectedSquare.value = null;
+  possibleMoves.value = [];
+  promotionMove.value = null;
+  triggerRef(board);
+  requestAiMove();
+  return true;
+};
+
+const reviewSelectedMove = async (from, to, promotionType = null) => {
+  if (!isHelperCat.value) {
+    applyHumanMove(from, to, promotionType);
+    return;
+  }
+
+  const beforeFen = board.value.toFEN();
+  const candidateBoard = new Board(beforeFen);
+  if (!candidateBoard.movePiece(from, to, promotionType ?? undefined)) {
+    console.error('The selected move was no longer legal during review.');
+    setMascotMessage('I could not check that move. Please select it again.');
+    return;
+  }
+
+  const requestId = ++catHintRequestId;
+  if (!hintEngine) hintEngine = new StockfishEngine();
+  isMoveBeingReviewed.value = true;
+  mascotMessage.value = '';
+
+  try {
+    const analysis = await hintEngine.analyzePosition(beforeFen, { movetime: 150, skill: 20 });
+    if (requestId !== catHintRequestId) return;
+    if (!analysis?.bestMove || !Number.isFinite(analysis.scoreCp)) {
+      throw new Error('Stockfish did not return a usable evaluation for the current position');
+    }
+
+    const afterAnalysis = await hintEngine.analyzePosition(candidateBoard.toFEN(), {
+      movetime: 150,
+      skill: 20,
+    });
+    if (requestId !== catHintRequestId) return;
+    if (!afterAnalysis || !Number.isFinite(afterAnalysis.scoreCp)) {
+      throw new Error('Stockfish did not return a usable evaluation after the selected move');
+    }
+
+    const lossCentipawns = getMoveLossCentipawns(analysis.scoreCp, afterAnalysis.scoreCp);
+    const playedUci = moveToUci(from, to, promotionType);
+    if (playedUci !== analysis.bestMove && lossCentipawns >= criticalMoveThresholdCp) {
+      const consequence = lossCentipawns >= 10000
+        ? 'could allow a forced checkmate'
+        : 'could seriously worsen your position';
+      const alternative = describeMove(beforeFen, analysis.bestMove);
+      pendingCriticalMove.value = { from, to, promotionType };
+      setMascotMessage(
+        `Careful, matey! This move ${consequence}.${alternative ? ` Stockfish suggests ${alternative} instead.` : ''}`
+      );
+      return;
+    }
+
+    applyHumanMove(from, to, promotionType);
+  } catch (error) {
+    console.error('Move safety analysis failed:', error);
+    if (requestId === catHintRequestId) {
+      setMascotMessage('I could not check that move, so I will play it as you chose.');
+      applyHumanMove(from, to, promotionType);
+    }
+  } finally {
+    if (requestId === catHintRequestId) isMoveBeingReviewed.value = false;
+  }
+};
+
+const confirmCriticalMove = () => {
+  const move = pendingCriticalMove.value;
+  if (!move) return;
+  pendingCriticalMove.value = null;
+  applyHumanMove(move.from, move.to, move.promotionType);
+};
+
+const cancelCriticalMove = () => {
+  pendingCriticalMove.value = null;
+  selectedSquare.value = null;
+  possibleMoves.value = [];
+  promotionMove.value = null;
+};
+
+const loadPatternAnalysis = async () => {
+  if (!currentSessionToken.value) {
+    patternAnalysisError.value = 'Please log in again to analyze your saved games.';
+    return;
+  }
+
+  patternAnalysisLoading.value = true;
+  patternAnalysisError.value = '';
+  try {
+    const response = await fetch('http://localhost:5000/api/analytics/patterns', {
+      headers: { Authorization: `Bearer ${currentSessionToken.value}` }
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to analyze saved games');
+    }
+    patternAnalysis.value = data;
+  } catch (err) {
+    patternAnalysisError.value = err.message;
+  } finally {
+    patternAnalysisLoading.value = false;
+  }
+};
+
+const togglePatternAnalysis = async () => {
+  showPatternAnalysis.value = !showPatternAnalysis.value;
+  if (showPatternAnalysis.value && !patternAnalysis.value) {
+    await loadPatternAnalysis();
+  }
+};
 
 // Game mode state. "setupForm" holds what the selects show; "gameConfig" is what the
 // current game is actually using (it only changes when a new game starts).
-const setupForm = ref({ mode: 'local', humanColor: COLOR.WHITE, difficulty: 'medium' });
+const setupForm = ref({ mode: 'ai', humanColor: COLOR.WHITE, difficulty: 'medium' });
 const gameConfig = ref({ ...setupForm.value });
 const isAiThinking = ref(false);
 const engineStatus = ref('idle'); // 'idle' | 'loading' | 'ready'
@@ -352,6 +700,11 @@ let aiRequestId = 0; // bumped to invalidate any in-flight engine request
 const currentUser = ref(null); // null = guest mode
 const currentUsername = ref('');
 const currentGameId = ref(null);
+const currentSessionToken = ref('');
+const showPatternAnalysis = ref(false);
+const patternAnalysisLoading = ref(false);
+const patternAnalysisError = ref('');
+const patternAnalysis = ref(null);
 
 // Login Form State
 const showLoginModal = ref(false);
@@ -479,6 +832,9 @@ const handleLogin = async () => {
 
     currentUser.value = data.id;
     currentUsername.value = data.username;
+    currentSessionToken.value = data.sessionToken || '';
+    patternAnalysis.value = null;
+    patternAnalysisError.value = '';
     showLoginModal.value = false;
     if (!data.hasSecurityQuestion) {
       securitySetupForm.value = {
@@ -597,6 +953,9 @@ const handleRegister = async () => {
 
     currentUser.value = data.id;
     currentUsername.value = data.username;
+    currentSessionToken.value = data.sessionToken || '';
+    patternAnalysis.value = null;
+    patternAnalysisError.value = '';
     showRegisterModal.value = false;
     regForm.value = { username: '', email: '', password: '', securityQuestion: '', securityAnswer: '' };
 
@@ -610,6 +969,10 @@ const logout = () => {
   currentUser.value = null;
   currentUsername.value = '';
   currentGameId.value = null;
+  currentSessionToken.value = '';
+  showPatternAnalysis.value = false;
+  patternAnalysis.value = null;
+  patternAnalysisError.value = '';
   resetGame(gameConfig.value);
 };
 
@@ -671,6 +1034,9 @@ onBeforeUnmount(() => {
   aiRequestId += 1;
   engine?.terminate();
   engine = null;
+  catHintRequestId += 1;
+  hintEngine?.terminate();
+  hintEngine = null;
 });
 
 // --- COMPUTER OPPONENT (STOCKFISH) ---
@@ -747,21 +1113,11 @@ const isPromotionMove = (fromIndex, toIndex) => {
 };
 
 const completePromotion = (promotionType) => {
-  if (!promotionMove.value) return;
+  if (!promotionMove.value || isMoveBeingReviewed.value || pendingCriticalMove.value) return;
 
-  board.value.movePiece(
-    promotionMove.value.from,
-    promotionMove.value.to,
-    promotionType
-  );
-
-  saveMoveToDB(currentUser.value);
-
+  const { from, to } = promotionMove.value;
   promotionMove.value = null;
-  selectedSquare.value = null;
-  possibleMoves.value = [];
-  triggerRef(board);
-  requestAiMove();
+  reviewSelectedMove(from, to, promotionType);
 };
 
 /**
@@ -770,7 +1126,14 @@ const completePromotion = (promotionType) => {
 const handleSquareClick = (index) => {
   // Ignore clicks while the game is over, a promotion is pending,
   // or it is the computer's turn.
-  if (isGameOver.value || promotionMove.value || isAiThinking.value || !isHumanTurn.value) return;
+  if (
+    isGameOver.value ||
+    promotionMove.value ||
+    isMoveBeingReviewed.value ||
+    pendingCriticalMove.value ||
+    isAiThinking.value ||
+    !isHumanTurn.value
+  ) return;
 
   const clickedPiece = getPiece(index);
 
@@ -781,14 +1144,8 @@ const handleSquareClick = (index) => {
       return;
     }
 
-    const moved = board.value.movePiece(selectedSquare.value, index);
-    if (moved) {
-      saveMoveToDB(currentUser.value);
-      selectedSquare.value = null;
-      possibleMoves.value = [];
-      triggerRef(board);
-      requestAiMove();
-    }
+    const from = selectedSquare.value;
+    reviewSelectedMove(from, index);
     return;
   }
 
@@ -796,6 +1153,7 @@ const handleSquareClick = (index) => {
   if (selectedSquare.value === index) {
     selectedSquare.value = null;
     possibleMoves.value = [];
+    mascotMessage.value = '';
     return;
   }
 
@@ -803,6 +1161,7 @@ const handleSquareClick = (index) => {
   if (clickedPiece && clickedPiece.color === board.value.activeColor) {
     selectedSquare.value = index;
     possibleMoves.value = board.value.getValidMovesByIndex(index);
+    mascotMessage.value = '';
     return;
   }
 
@@ -814,6 +1173,13 @@ const handleSquareClick = (index) => {
 // Starts a fresh game using the given mode settings.
 const resetGame = (config) => {
   cancelAi();
+  catHintRequestId += 1;
+  hintEngine?.cancel();
+  isMoveBeingReviewed.value = false;
+  pendingCriticalMove.value = null;
+  mascotMessage.value = '';
+  catHintHistory.value = [];
+  catHintHistoryOpen.value = false;
   gameConfig.value = { ...config };
   engineError.value = '';
   board.value = new Board();
@@ -843,7 +1209,8 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .user-session-bar {
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -854,8 +1221,92 @@ const restartGame = () => resetGame(gameConfig.value);
   font-size: 14px;
 }
 
+.logged-in-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pattern-analysis {
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #f4f4f4;
+  color: #222;
+}
+
+.pattern-analysis-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ccc;
+}
+
+.pattern-analysis-header h2,
+.pattern-analysis-columns h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.pattern-analysis-summary,
+.pattern-analysis-message {
+  margin: 10px 0;
+  color: #555;
+  font-size: 13px;
+}
+
+.pattern-analysis-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.pattern-analysis-columns h3 {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.pattern-analysis-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.pattern-analysis-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pattern-analysis-list strong {
+  flex: 0 0 auto;
+}
+
+.pattern-analysis-header button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .guest-text {
   color: #666;
+}
+
+.guest-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
 }
 
 .auth-buttons {
@@ -977,7 +1428,8 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .game-settings {
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1005,8 +1457,11 @@ const restartGame = () => resetGame(gameConfig.value);
 }
 
 .engine-note {
+  height: 20px;
   font-size: 14px;
   color: #555;
+  line-height: 20px;
+  text-align: center;
 }
 
 .engine-error {
@@ -1029,7 +1484,8 @@ const restartGame = () => resetGame(gameConfig.value);
   border-radius: 4px;
   border: 1px solid #ccc;
   background: #f4f4f4;
-  width: 448px;
+  width: min(700px, calc(100vw - 32px));
+  box-sizing: border-box;
   text-align: center;
   transition: all 0.2s ease;
 }
@@ -1078,7 +1534,7 @@ const restartGame = () => resetGame(gameConfig.value);
 
 .move-log {
   width: 200px;
-  height: 488px;
+  height: min(360px, calc(100vh - 180px));
   box-sizing: border-box;
   overflow-y: auto;
   padding: 12px;
@@ -1087,6 +1543,149 @@ const restartGame = () => resetGame(gameConfig.value);
   background: #f4f4f4;
   color: #222;
   text-align: left;
+}
+
+.mascot-widget {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.speech-bubble {
+  position: relative;
+  max-width: 260px;
+  padding: 10px 14px;
+  border: 2px solid #38251f;
+  border-radius: 16px;
+  background: #fffdf6;
+  color: #241713;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+.speech-bubble::after {
+  position: absolute;
+  right: 28px;
+  bottom: -9px;
+  width: 14px;
+  height: 14px;
+  border-right: 2px solid #38251f;
+  border-bottom: 2px solid #38251f;
+  background: #fffdf6;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.cat-hint-history {
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid #38251f;
+  border-radius: 12px;
+  background: #fffdf6;
+  color: #241713;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+.cat-hint-history h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.cat-hint-history ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.cat-hint-history li {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.cat-history-toggle {
+  padding: 5px 9px;
+  border: 1px solid #38251f;
+  border-radius: 12px;
+  background: #fffdf6;
+  color: #241713;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.cat-move-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(320px, calc(100vw - 32px));
+}
+
+.cat-move-actions .action-btn {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.pirate-cat {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
+}
+
+.pirate-cat svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pirate-cat-wrap {
+  position: relative;
+  width: clamp(76px, 10vw, 112px);
+}
+
+.cat-mode-toggle {
+  position: absolute;
+  top: 84%;
+  left: 50%;
+  width: 70%;
+  padding: 2px 0;
+  border: 1px solid #6f281f;
+  border-radius: 8px;
+  background: #fff0c8;
+  color: #38251f;
+  cursor: pointer;
+  font-size: clamp(7px, 0.8vw, 9px);
+  font-weight: 700;
+  line-height: 1.2;
+  transform: translate(-50%, -50%);
+}
+
+.cat-mode-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.cat-mode-toggle:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
+}
+
+.pirate-cat:focus-visible {
+  border-radius: 50%;
+  outline: 3px solid #1976d2;
+  outline-offset: 3px;
 }
 
 .move-log-header {
@@ -1153,9 +1752,17 @@ const restartGame = () => resetGame(gameConfig.value);
     align-items: center;
   }
 
+  .pattern-analysis-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .guest-actions {
+    flex-wrap: wrap;
+  }
+
   .move-log {
     width: 480px;
-    height: 180px;
+    height: min(180px, calc(100vh - 180px));
   }
 
   .move-log-open {
