@@ -1,24 +1,34 @@
-# Frem2 Chess Game: Still in development :)
+# Frem2 Chess
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+A full-stack chess web application featuring 1 vs. AI gameplay powered by Stockfish, a real-time blunder-checking assistant ("pirate cat"), persistent move logging, and personal move pattern analysis.
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+> **Status:** Active development — core gameplay, move logging, and pattern analysis are functional; live deployment and UI polish are currently in progress.
 
-## Move pattern analysis
+---
 
-Log in and select **My Patterns** to analyze saved games. The report groups up to the
-100 most recent games into common openings, counts checks and captures, scans up to
-500 recent positions for forks and pins.
+## Features
 
-The backend issues a 12-hour signed session token after login or registration to
-authorize the private analysis endpoint. Set `SESSION_SECRET` to a strong random
-value in the backend environment; if omitted, a temporary key is generated and
-sessions become invalid when the backend restarts.
+- **1 vs. AI & Local Gameplay:** Play against Stockfish or in local hotseat mode with check and checkmate indicators.
+- **Pirate Cat Move Coach:** Quietly evaluates each proposed move using a short Stockfish search before it is applied. Ordinary moves go through uninterrupted, while critical mistakes (losing ≥ 2 pawns or missing a forced mate) prompt you to **Play anyway** or **Choose another move**. Session **Hint history** tracks messages for the active game and resets on a new game (no hint data is stored in the database).
+- **Authentication & Move Logging:** Register, log in, or reset your password via security questions. Logged-in sessions automatically record games and SAN/FEN move histories to PostgreSQL.
+- **Move Pattern Analysis (`My Patterns`):** Analyzes up to your 100 most recent saved games—grouping common openings, counting checks and captures, and scanning up to 500 recent positions for forks and pins.
 
-During play, the pirate cat quietly checks each proposed move before it is
-applied. It only interrupts when a short Stockfish search estimates that the
-move gives up at least 2 pawns or misses a forced mate; ordinary moves go
-through without confirmation. For a critical move, choose **Play anyway** or
-**Choose another move**. **Hint history** shows the cat's messages for the
-current game and clears when a new game starts. No hint data is saved to the
-database.
+---
+
+## Tech Stack
+
+- **Frontend:** Vue 3 (`<script setup>`), Vite, Stockfish engine
+- **Backend:** Node.js, Express, `bcrypt`, `pg`
+- **Database:** PostgreSQL (Neon)
+
+---
+
+## Project Structure
+
+```text
+├── src/                  # Vue 3 + Vite frontend
+├── backend/              # Express API & database connection
+│   ├── server.js         # API routes & authentication
+│   ├── db.js             # PostgreSQL connection pool
+│   └── package.json      # Backend dependencies
+└── package.json          # Frontend dependencies
